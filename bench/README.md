@@ -225,3 +225,20 @@ orthant, and `bm` the factored search Y = C C^T / |C|^2 (`decode`, `starts`,
 where the basis of L_A is also kept, once per instance, because its rotation depends
 on the BLAS thread count; `runs/sat01/minjam/` has the logs behind the report's
 Section 6.8 and Table 9.
+
+## Matrix-free jam geometry
+
+`inspect_jam.py` decodes the dual-certificate subspace `W = B^T U B` exported
+by `SAT01/sat01theta --jam --dump <prefix>` (Sections 6.9 and 7.8 of the report):
+it reports primal/dual spectral gaps, dead variables and implied twins, the
+subspace spanned by disconnected equation-pair cuts (Proposition 6.21, rounds 1
+and 2), and an L1 sparse basis of `W` in the original variable names (plus the
+extra Schrijver directions `R*_theta \ R*_theta'` when given `--compare`):
+
+    SAT01/sat01theta -t --jam --dump /tmp/f57991_t 57991.sat01
+    SAT01/sat01theta    --jam --dump /tmp/f57991_p 57991.sat01
+    bench/inspect_jam.py --compare /tmp/f57991_t /tmp/f57991_p --factor-bits 16
+
+`runs/sat01/prime-scaling-2026-12-25.txt` holds the exhaustive prime propagation
+scaling tables (up to 40 bits), the 14--21-bit matrix-free Lovasz/Schrijver jam
+dimensions, and the geometric decomposition of `W` behind Section 7.8.

@@ -111,13 +111,27 @@ Schrijver's strengthening $\vartheta'<m$ reduces to separating $L_A$-supported
 positive semidefinite matrices from the contradiction cone; a matrix-free
 ADMM refuter with Cholesky certification (\texttt{sat01theta}) handles
 $\vartheta'$ at the same $O(n^2d)$ cost as $\vartheta$, runs two orders of
-magnitude faster than CSDP, refutes all six primes below $2^{16}$ that
-propagation leaves open (moving the prime cutoff to 17 bits), and confirms
+magnitude faster than CSDP, refutes all six Table~\ref{tab:sat01unsat}
+primes below $2^{16}$ plus the 17-bit Fermat prime $65537$, and confirms
 that all tested non-Hamiltonian cubic graphs admit nonnegative vector
-Hamilton cycles ($\vartheta'=m$). Finally, re-engineering SAT01's
-combinatorial propagation and packing yields a 6.7$\times$ exact speedup
-with identical search trees, and balanced minimal-equation branching reaches
-9.3$\times$ combined on hard factoring and Hamilton cycle benchmarks.
+Hamilton cycles ($\vartheta'=m$). Adding a $-\gamma\log\det(Y+\varepsilon I)$
+barrier to the $Y$-step recovers the smallest jam $R^*$ and its
+complementary dual subspace $W=B^TUB$ matrix-free for both $\vartheta$ and
+$\vartheta'$. Exhaustive scanning of all 12249 primes up to $2^{17}$ and
+samples to 40 bits shows that full propagation fails sharply across 14--17
+bits ($0.1\%$ at 14 bits, solely $14887$, to $58.4\%$, $94.9\%$, and $100\%$)
+while removing only an $O(b)$ boundary strip from the $\Theta(b^2)$ tableau;
+$\vartheta'=m$ overlaps the cutoff (first appearing at 16-bit $57991$ while
+17-bit $65537$ is still refuted), and decoding $W$ reveals the same 1D
+boundary barrier --- $d-\dim R^*_{\vartheta'}=b+O(1)$, driven by
+disconnected equation-pair cuts (which account for 100\% of $W$ on cubic
+Hamilton cycle instances and a $b-10$ row-(0+1) carry chain on factoring),
+local LSB parity laws, and MSB overflow chains, with Schrijver's extra
+reduction over Lov\'asz collapsing to 0--1 dimensions by 20--21 bits.
+Finally, re-engineering SAT01's combinatorial propagation and packing yields
+a 6.7$\times$ exact speedup with identical search trees, and balanced
+minimal-equation branching reaches 9.3$\times$ combined on hard factoring
+and Hamilton cycle benchmarks.
 \end{abstract}
 
 \tableofcontents
@@ -270,26 +284,41 @@ $241\cdot251$, on $1000001$ and on the other Hamilton cycle instances, and
 the smaller sphere does not help the Douglas--Rachford search
 (Section~\ref{sec:minjam}).
 \item After SAT01 propagation $\vartheta$ refutes four of the six primes
-below $2^{16}$ that propagation leaves open, with a margin falling from
+of Table~\ref{tab:sat01unsat} below $2^{16}$, with a margin falling from
 $0.064$ to $7\cdot10^{-5}$. On $L_A$, a Schur-complement reduction
 characterizes both $\vartheta<m$ and Schrijver's strengthening
 $\vartheta'<m$ by the existence of $R$ in the dual cone with
 $B^TRB\succ0$ (Proposition~\ref{prop:schur}). A matrix-free ADMM refuter
 with Cholesky certification (\texttt{sat01theta}) evaluates $\vartheta'$ at
 the same $O(n^2d)$ cost as $\vartheta$, runs 82$\times$ to 484$\times$
-faster than CSDP, refutes all six primes below $2^{16}$ (including $32713$
-and $65521$) plus light-preprocessed $1009$ and $14887$, pins the
-$\vartheta'$ cutoff sharply at 17 bits, and decodes the 14-bit semiprimes
-directly in 2.7 to 3.7 seconds; all tested non-Hamiltonian cubic graphs
-still satisfy $\vartheta'=m$ (Sections~\ref{sec:thetaprime}
-and~\ref{sec:sat01comp}).
-\item Re-engineering SAT01's combinatorial propagation and packing
+faster than CSDP, refutes all six Table~\ref{tab:sat01unsat} primes below
+$2^{16}$ (including $32713$ and $65521$), light-preprocessed $1009$ and
+$14887$, and even 17-bit $65537$, and decodes the 14-bit semiprimes directly
+in 2.7 to 3.7 seconds; all tested non-Hamiltonian cubic graphs still satisfy
+$\vartheta'=m$. Adding a $-\gamma\log\det(Y+\varepsilon I)$ barrier
+recovers both $\dim R^*_\vartheta$ and $\dim R^*_{\vartheta'}$ matrix-free,
+and an exhaustive prime scan up to $2^{17}$ (plus samples to 40 bits) shows
+both full propagation and the $\vartheta/\vartheta'$ SDPs hit the same
+1D-boundary locality barrier on the $\Theta(b^2)$ multiplication tableau:
+propagation survival jumps from $0.1\%$ ($14887$) at 14 bits to $58.4\%$,
+$94.9\%$ (largest refuted $57331$), and $100\%$ at 17 bits with a strong
+$p\bmod 8$ asymmetry and $1-O(1/b)$ variable retention; $\vartheta'=m$
+overlaps the 16--17 bit boundary (appearing at 16-bit $57991$ while
+$65537$ is still refuted); and decoding $W=B^TUB$ via disconnected
+equation-pair cuts (Proposition~\ref{prop:bipartitecut}) and $\ell_1$
+sparse recovery accounts for 100\% of $W$ on cubic Hamilton cycle instances
+and shows $d-\dim R^*_{\vartheta'}=b+O(1)$ on factoring, with
+$\dim R^*_\vartheta-\dim R^*_{\vartheta'}\to0\mbox{--}1$ by 20--21 bits
+(Sections~\ref{sec:thetaprime}, \ref{sec:sat01comp}
+and~\ref{sec:primegeom}).
+\item Re-engineering SAT01's propagation and packing
 (bitmask active sets, spread-order covering, a FIFO wave-batched test queue,
 and hashed twin detection) accelerates the solver 6.74$\times$ on hard
 factoring and Hamilton cycle benchmarks while keeping v4.1's search tree
-identical; balanced minimal-equation branching (\texttt{-bbal}) cuts total
-guesses 3.2$\times$ and raises the combined speedup to 9.27$\times$, while
-scaling tests on flower snarks expose a crossover with global branching at
+identical; balanced minimal-equation branching (\texttt{-bbal}, now the
+default in \texttt{sat01}) cuts total guesses 3.2$\times$ and raises the
+combined speedup to 9.27$\times$, while scaling tests on flower snarks
+expose a crossover with legacy degree branching (\texttt{-bdeg}) at
 $J_{15}$ (Section~\ref{sec:sat01search}).
 \end{itemize}
 
@@ -2154,6 +2183,76 @@ certifies $\vartheta'<u<m$ (or $\vartheta<u<m$) without relying on ADMM's
 stopping tolerance. This refuter is implemented in C++20/LAPACK/CBLAS as
 \texttt{sat01theta} in the SAT01 repository.
 
+When $\vartheta=m$ or $\vartheta'=m$, plain feasibility ADMM can lose rank
+on ill-conditioned optimal faces (Section~\ref{sec:primegeom}). Adding a
+small log-determinant barrier to the $Y$-subproblem,
+\[ \min_{Y\in\mathcal{S}^d,\ X\in\mathcal{S}^n}\ -\gamma\log\det(Y+\varepsilon I)
+   +\iota_{\{Y\succeq0,\ \tr Y=1\}}(Y)+\iota_{\mathcal{K}^\circ}(X)
+   \quad\mbox{s.t.}\quad BYB^T=X, \]
+keeps the exact same $O(n^2d)$ iteration cost: the proximal step on $G=B^T(X-U)B$
+is unitarily invariant and replaces the unit-simplex eigenvalue projection
+with the closed-form scalar map
+$p_i(\nu)=\max\bigl(0,\tfrac{1}{2}[(\lambda_i-\varepsilon-\nu)
++\sqrt{(\lambda_i+\varepsilon-\nu)^2+4\gamma}]\bigr)$, solved for
+$\sum_i p_i(\nu)=1$ by safeguarded Newton iteration in $O(d)$ time. At
+stationarity, $B^TU^*B=\gamma(Y^*+\varepsilon I)^{-1}-\nu I+Z^*$ with
+$Z^*\succeq0$, $Z^*Y^*=0$ and $\nu=\gamma\tr((Y^*+\varepsilon I)^{-1}Y^*)
+\approx\gamma\rank Y^*$. For $\varepsilon\ll 1/d$ and $\gamma/\varepsilon
+\sim10^{-3}$ (matching $\|Y\|_F$), $Y^*$ approaches the analytic center of
+the optimal face $F_\vartheta$ or $F_{\vartheta'}$ --- so its strictly
+positive eigenvalues recover the smallest jam $R^*=B\,{\rm range}(Y^*)$ ---
+while the rescaled dual $\tilde W=(\varepsilon/\gamma)B^TU^*B$ separates
+$(R^*)^\perp$ (eigenvalues $\geq1-\varepsilon d\approx1$) from $R^*$
+(eigenvalues $O(\varepsilon\dim R^*)$). This mode is implemented as
+\texttt{sat01theta --jam} (with \texttt{--dump} to export $B,Y,W$, active
+Schrijver edges, and contradictions).
+
+Because every $v\in{\rm range}(W)=\ker(Y)$ satisfies
+$(D^{-1/2}c)^T(BYB^T)(D^{-1/2}c)=0$ for $c=D^{1/2}Bv+A^T\lambda$, each
+dual-certificate direction is a linear conservation law $c^Tx=\beta$
+linearly independent of $Ax=\one$ that holds identically on every optimal
+pseudo-moment matrix $M=mD^{-1/2}BYB^TD^{-1/2}$. One elementary family of
+exact rank-one certificates comes directly from pairs of equations whose
+compatible bipartite graph disconnects.
+
+\begin{prop}[Disconnected equation-pair cuts]
+\label{prop:bipartitecut}
+Let $e_1,e_2$ be two SAT01 equations, and suppose subsets $S_1\subseteq e_1$,
+$S_2\subseteq e_2$ with $\bar S_1=e_1\setminus S_1$ and
+$\bar S_2=e_2\setminus S_2$ satisfy $S_1\times\bar S_2\subseteq\Gamma$ and
+$\bar S_1\times S_2\subseteq\Gamma$ (the non-contradiction bipartite graph
+between $e_1$ and $e_2$ disconnects). Define the contradiction-supported
+symmetric matrix
+\[ R=\tfrac12 D^{-1/2}\bigl(\one_{S_1}\one_{\bar S_2}^T
+   +\one_{S_2}\one_{\bar S_1}^T-\one_{S_1}\one_{\bar S_1}^T
+   -\one_{S_2}\one_{\bar S_2}^T+\mbox{\rm transpose}\bigr)D^{-1/2}
+   \in\mathcal{K}_\vartheta. \]
+Then $B^TRB=vv^T\succeq0$ identically on $L_A$, where
+$v=B^TD^{-1/2}(\one_{S_1}-\one_{S_2})$. Consequently
+$\sum_{i\in S_1}x_i=\sum_{j\in S_2}x_j$ holds for every Lov\'asz and
+Schrijver optimum, and both $S_1\cup\bar S_2$ and $\bar S_1\cup S_2$ are
+valid SAT01 exact-cover equations.
+\end{prop}
+\begin{proof}
+Every off-diagonal term in $R$ lies in $\Gamma$: $S_1\times\bar S_2$ and
+$S_2\times\bar S_1$ by hypothesis, and $S_1\times\bar S_1\subseteq e_1\times e_1$,
+$S_2\times\bar S_2\subseteq e_2\times e_2$ because each equation is a clique
+of contradictions; the diagonal vanishes since $S_1\cap\bar S_1=\emptyset$,
+$S_2\cap\bar S_2=\emptyset$, and no vertex contradicts itself. For any
+$u=D^{-1/2}By\in\{u:\ Au\in\R\one\}$, set $a=\one_{S_1}^Tu$,
+$\bar a=\one_{\bar S_1}^Tu$, $b=\one_{S_2}^Tu$, $\bar b=\one_{\bar S_2}^Tu$.
+Since $a+\bar a=b+\bar b$,
+\[ (a-b)^2=a(a+\bar a-\bar a)+b(b+\bar b-\bar b)-2ab
+   =a(b+\bar b-b)+b(a+\bar a-a)-a\bar a-b\bar b
+   =a\bar b+b\bar a-a\bar a-b\bar b, \]
+which is precisely $y^TB^TRBy=(v^Ty)^2$. Hence $B^TRB=vv^T\succeq0$, and
+for every $Y\in F_\vartheta$ (hence also $F_{\vartheta'}$),
+$v^TYv=\langle R,BYB^T\rangle=0$, forcing $\sum_{i\in S_1}x_i=\sum_{j\in S_2}x_j$.
+Since $S_1\cup\bar S_2$ and $\bar S_1\cup S_2$ are contradiction cliques
+whose sums equal $\one_{e_1}^Tx=\one_{e_2}^Tx=1$, both are valid SAT01
+equations.
+\end{proof}
+
 \section{Computations}
 \label{sec:comp}
 
@@ -2496,10 +2595,12 @@ graph, $GP(11,2)$, $J_5$, $J_7$ and the Coxeter graph have no Hamilton cycle.
 Each instance was converted after SAT01 propagation of two strengths: {\em
 light}, which only eliminates the variables that the encoding fixes, and
 {\em full}, unit propagation, clique analysis and contradiction analysis to a
-fixed point, as in Busygin's solver. Full propagation refutes all 1728 primes
-between $2^{10}$ and $2^{14}$ but 14887, four of the eight largest primes
-below $2^{15}$, and none of the eight largest below $2^{16}$ or below
-$2^{17}$. It solves the 2957 odd products of two primes in the same range or
+fixed point, as in Busygin's solver. Exhaustive scanning of all 12249
+primes up to $2^{17}$ (\texttt{prime\_scan} in SAT01,
+Section~\ref{sec:primegeom}) shows that full propagation refutes every
+prime below $2^{14}$ except $14887$, $41.6\%$ of 15-bit primes, $5.1\%$ of
+16-bit primes (largest refuted $57331$), and $0\%$ of 17-bit primes. It
+solves the 2957 odd products of two primes between $2^{10}$ and $2^{14}$ or
 reduces them to one equation in two variables, except 14471, 14631, 15591
 and 16041. Bipartite graphs with sides of different sizes, which have no
 Hamilton cycle by parity, are refuted already by light propagation, whose
@@ -2595,13 +2696,14 @@ Table~\ref{tab:sat01unsat} answers the question of \cite{Bu07} for
 $\vartheta$ on these instances, and Table~\ref{tab:thetaprime} extends the
 picture to Schrijver's $\vartheta'$ and larger bit lengths via
 \texttt{sat01theta} (Section~\ref{sec:thetaprime}). After full propagation
-CSDP's $\vartheta$ refutes four of the six primes below $2^{16}$ that
-propagation leaves open, each certified by a wrapper with $\lmax<m$, with
-the margin $m-\vartheta$ falling from $0.064$ (14887) to $7\cdot10^{-5}$
-(32687), while 32713 stays at $\vartheta=m$ (680~s) and 65521 stalls at
-$481.999995$ (1047~s) without a dual certificate. Under $\vartheta'$,
-\texttt{sat01theta} Cholesky-certifies refutations for {\em all six}
-surviving primes below $2^{16}$ in 0.68 to 12.70 seconds (82$\times$ to
+CSDP's $\vartheta$ refutes four of the six Table~\ref{tab:sat01unsat}
+primes below $2^{16}$ that propagation leaves open, each certified by a
+wrapper with $\lmax<m$, with the margin $m-\vartheta$ falling from $0.064$
+(14887) to $7\cdot10^{-5}$ (32687), while 32713 stays at $\vartheta=m$
+(680~s) and 65521 stalls at $481.999995$ (1047~s) without a dual
+certificate. Under $\vartheta'$, \texttt{sat01theta} Cholesky-certifies
+refutations for {\em all six} of those primes below $2^{16}$ in 0.68 to
+12.70 seconds (82$\times$ to
 484$\times$ faster than CSDP), refuting both 32713 (4.36~s, certified
 $m-u=1.72\cdot10^{-7}$, proving $\vartheta'<m=\vartheta$) and 65521
 (12.70~s, $m-u=4.92\cdot10^{-8}$). On light propagation, where $\vartheta$
@@ -2620,10 +2722,11 @@ these refutations are semidefinite and not polyhedral.
 Because \texttt{sat01theta} needs only $O(n^2)$ memory, it easily crosses
 CSDP's memory limit to 17-, 20- and 21-bit primes. All four largest 17-bit
 primes ($131071,131063,131059,131041$; $n=849\mbox{--}898$,
-$d=281\mbox{--}300$) and the 20--21-bit primes ($1000003,2097143$) hit the
-4000-iteration cap with primal residuals $\approx2\cdot10^{-6}$ and
-$\lmin(B^TUB)<0$, pinning the prime refutation cutoff of $\vartheta'$ after
-full propagation sharply at 17 bits.
+$d=281\mbox{--}300$) and the 20--21-bit primes ($1000003,2097143$) keep
+nonnegative vector solutions ($\vartheta'=m$), though as
+Section~\ref{sec:primegeom} shows, the 16--17-bit crossover is not sharp:
+the 17-bit Fermat prime $65537$ is still Cholesky-refuted by $\vartheta'$,
+whereas the extreme 16-bit survivor $57991$ already satisfies $\vartheta'=m$.
 
 On the Hamilton cycle instances $\vartheta$ refutes only the Petersen graph
 ($17.765<18$ on its light graph), which propagation refutes anyway. Under
@@ -2786,28 +2889,237 @@ $GP(13,2)$ or below $6\cdot10^{-3}$ on the cubic graph with 30 vertices. The
 cubic graphs with 30 and 40 vertices keep 82069 and 205450 independent
 constraints. The first fits in rectangular
 full packed storage \cite{GWDL10}, in 27 GB at about 8 minutes per
-iteration, but its run was not completed; the second does not fit. The
-computations are \texttt{bench/minjam.py} of the QUALEX-MS repository, with
-the exact elimination in \texttt{bench/srank.cc}; the logs of the runs are
-in \texttt{bench/runs/sat01/minjam/}, and each subspace $R^*$, with the
+iteration, but its run was not completed; the second does not fit. The computations are \texttt{bench/minjam.py} of the QUALEX-MS repository,
+with the exact elimination in \texttt{bench/srank.cc}; the logs of the runs
+are in \texttt{bench/runs/sat01/minjam/}, and each subspace $R^*$, with the
 optimum $BYB^T$ and the certificate $BWB^T$, is in \texttt{<inst>.jam.npz}
 beside its instance in the ignored work directories.
+
+\subsection{Prime propagation scaling and the geometry of the dual subspace}
+\label{sec:primegeom}
+
+To measure how fast full SAT01 propagation loses refutation power on prime
+factoring as bit length $b$ grows, we built an in-memory multi-threaded
+scanner (\texttt{prime\_scan} in the SAT01 repository) and ran light and
+full propagation exhaustively on all 12249 odd primes up to $2^{17}$ (1898
+primes $\le 2^{14}$, 1612 15-bit, 3030 16-bit, and 5709 17-bit primes) plus
+stratified samples up to 40 bits (Table~\ref{tab:primeprop}). Below
+$2^{14}$, full propagation refutes every prime except a single 14-bit
+survivor, $14887$ ($n=510$, $m=365$, $d=151$). Survival then rises sharply
+across three bit lengths: $58.4\%$ at 15 bits ($941/1612$, starting at
+$16487$), $94.9\%$ at 16 bits ($2874/3030$; largest refuted prime $57331$,
+with all 728 primes in $[57344,2^{16})$ surviving), and $100\%$ at 17 bits
+($5709/5709$) and every sampled length through 40 bits.
+
+The table shows why propagation collapses. The raw multiplication tableau
+grows quadratically ($\mbox{raw }n\sim\tfrac{39}{8}b^2$,
+$\mbox{raw }m\sim 3b^2$), and light propagation removes only an $O(b)$
+fringe. The extra variables eliminated by full contradiction analysis over
+light propagation, $n_{\rm lt}-n_{\rm full}$, also grow only {\em linearly}
+in $b$ ($\approx 6.6\,b+140$: $256$ at 16 bits to $416$ at 40 bits;
+$m_{\rm lt}-m_{\rm full}$ rises from $149$ to $247$), so the surviving
+fraction $n_{\rm full}/n_{\rm lt}=1-O(1/b)$ approaches $1$ ($0.712$ at 14
+bits to $0.941$ at 40 bits), while the nullity excess $d-(n-m+1)\approx 5.6$
+stays constant. Full propagation peels a 1D boundary strip off a 2D circuit.
+Across the 15--16-bit transition, survival is strongly modulated by
+$p\bmod 8$: at 15 bits, $80.7\%$ ($321/398$) and $88.9\%$ ($351/395$) of
+primes with $p\equiv 1,7\pmod 8$ survive versus $31.1\%$ ($128/412$) and
+$34.6\%$ ($141/407$) for $p\equiv 3,5\pmod 8$, with a near-exact
+$p\mapsto -p\pmod{16}$ symmetry ($91.6\%$ and $84.7\%$ at $7,9\pmod{16}$
+against $20.3\%$ and $22.2\%$ at $3,13\pmod{16}$). At 16 bits,
+$p\equiv 1,7\pmod 8$ already survive at $99.9\%$ ($1523/1525$) against
+$91.3\%$ and $88.3\%$ for $p\equiv 3,5\pmod 8$; all 20 smallest surviving
+primes satisfy $p\equiv 1,7\pmod 8$, and all 10 largest refuted 16-bit
+primes satisfy $p\equiv 3,5\pmod 8$. Because $x_0=y_0=1$ fixes the least
+significant product bit, $p\equiv 3,5\pmod 8$ constrains $(x_1,y_1)$ more
+tightly in the LSB adders and seeds deeper contradiction cascades.
+
+\begin{table}[ht]
+\begin{center}
+\footnotesize
+\setlength\tabcolsep{3.2pt}
+\begin{tabular}{|r|l|r|r|r|r|r|r|r|}
+\hline
+$b$ & scope & open/tot (\%) & raw $n/m$ & light $n/m$ & full $n$ (min--max) & full $m$ (min--max) & $n/n_{\rm lt}$ & $\bar d$ \\
+\hline
+14 & exact  & $1/872$ (0.1)     & 813/508   & 716/478   & 510.0 (510--510)   & 365.0 (365--365)   & 0.712 & 151.0 \\
+15 & exact  & $941/1612$ (58.4) & 988/617   & 881/583   & 629.3 (526--692)   & 438.5 (386--474)   & 0.714 & 196.5 \\
+16 & exact  & $2874/3030$ (94.9)& 1084/676  & 971/641   & 714.6 (557--784)   & 491.5 (412--531)   & 0.736 & 229.8 \\
+17 & exact  & $5709/5709$ (100) & 1285/801  & 1164/763  & 901.1 (737--968)   & 609.1 (527--648)   & 0.775 & --- \\
+18 & $n{=}100$ & $100/100$ (100)& 1394/868  & 1266/828  & 1007.6 (876--1062) & 676.0 (604--708)   & 0.796 & 338.2 \\
+19 & $n{=}100$ & $100/100$ (100)& 1621/1009 & 1484/966  & 1216.3 (1090--1268)& 808.7 (734--840)   & 0.819 & 414.2 \\
+20 & $n{=}100$ & $100/100$ (100)& 1743/1084 & 1601/1040 & 1329.3 (1216--1388)& 880.3 (814--915)   & 0.830 & 455.8 \\
+21 & $n{=}100$ & $100/100$ (100)& 1996/1241 & 1845/1194 & 1563.1 (1464--1624)& 1028.5 (969--1066) & 0.847 & 541.4 \\
+22 & $n{=}100$ & $100/100$ (100)& 2131/1324 & 1973/1275 & 1694.2 (1584--1749)& 1110.7 (1043--1142)& 0.859 & 589.8 \\
+24 & $n{=}100$ & $100/100$ (100)& 2558/1588 & 2385/1534 & 2092.7 (1970--2149)& 1362.5 (1287--1398)& 0.877 & 736.8 \\
+28 & $n{=}40$  & $40/40$ (100)  & 3529/2188 & 3325/2125 & 2997.3 (2815--3067)& 1933.2 (1830--1974)& 0.901 & --- \\
+32 & $n{=}40$  & $40/40$ (100)  & 4656/2884 & 4422/2812 & 4080.2 (3886--4149)& 2609.8 (2497--2650)& 0.923 & --- \\
+36 & $n{=}10$  & $10/10$ (100)  & 5939/3676 & 5673/3594 & 5274.0 (5082--5351)& 3358.3 (3245--3409)& 0.930 & --- \\
+40 & $n{=}10$  & $10/10$ (100)  & 7378/4564 & 7082/4473 & 6666.3 (6463--6742)& 4225.5 (4105--4277)& 0.941 & --- \\
+\hline
+\end{tabular}
+\end{center}
+\caption{\label{tab:primeprop} Scaling of light and full SAT01 propagation
+on prime factoring instances from 14 to 40 bits (\texttt{prime\_scan};
+exhaustive for $b\le 17$, uniform samples for $b\ge 18$; light $n/m$
+averages rounded to the nearest integer). Mean full $n$, $m$ and $\bar d
+=\dim L_A$ are over surviving primes; the full table including odd bit
+lengths 23--30 is in \texttt{bench/runs/sat01/prime-scaling-2026-12-25.txt}.}
+\end{table}
+
+Next we track the Lov\'asz and Schrijver optimal-face dimensions across
+surviving primes from 14 to 21 bits using the matrix-free log-determinant
+barrier ADMM of Section~\ref{sec:thetaprime} (\texttt{sat01theta --jam},
+$\gamma=10^{-10}$, $\varepsilon=10^{-7}$, primal residual tolerance
+$10^{-8}$). Whereas plain feasibility ADMM ($\gamma=0$) loses rank on
+ill-conditioned factoring faces (e.g.\ rank $120$ vs exact $214$ on $60491$,
+and $98$ vs $171$ on $32713$), the log-det barrier produces sharp
+$10^6\mbox{--}10^{10}$ primal spectral drops and $10^3\times$ dual gaps in
+$\tilde W=(\varepsilon/\gamma)B^TU^*B$, matching Table~\ref{tab:minjam}'s
+exact interior-point ground truth: \gr{cubic20_1} $152+8=160$ ($6.9$~s),
+$J_5$ $211+18=229$ ($12.8$~s, identical under $\vartheta$ and $\vartheta'$),
+$14471$ $1+148=149$ ($8.4$~s), and $60491$ $213+23=236$ ($55$~s at 5000
+iterations, against exact $214$ and CSDP's $205$ in 21 minutes).
+
+Table~\ref{tab:primejam} reveals two surprises about the $\vartheta$ and
+$\vartheta'$ thresholds on primes. First, neither threshold is a sharp
+function of bit length alone, because $d$ varies by $\sim 50$ across primes
+of the same bit length (following $p\bmod 8$): $\vartheta=m$ first appears
+mid-15 bits (at $20663$ with $d=211$, then $29879$ and $32713$), while
+$\vartheta$ still refutes 16-bit primes with smaller $d$ ($32801$, $49157$,
+$57347$). Schrijver's $\vartheta'$ pushes the cutoff up by roughly one bit,
+but still overlaps the 16--17-bit boundary: the extreme 16-bit survivor
+$57991$ ($n=784$, $m=531$, $d=256$, tied for maximum $d$ among all 16-bit
+primes) already satisfies $\vartheta'=m$ with $\dim R^*_{\vartheta'}=219$
+($219+37=256$, against $\dim R^*_\vartheta=236$; $58511$, also at $d=256$,
+is still refuted), whereas the 17-bit Fermat prime $65537$ ($n=825$,
+$m=560$, $d=274$) is still Cholesky-certified refuted
+($m-u=5.65\cdot 10^{-8}$ in $140$~s). Second, once $\vartheta'=m$ sets in
+($81919$ through $2097143$), the codimension $d-\dim R^*_{\vartheta'}$ stays
+small ($19\mbox{--}36$) while $d$ grows quadratically ($278\to 535$), and
+Schrijver's extra reduction over Lov\'asz,
+$\dim R^*_\vartheta-\dim R^*_{\vartheta'}$, collapses from $17$ on $57991$
+to $5$ ($81919$), $3$ ($100003$), $2$ ($131071$, $262139$, $524287$), and
+$0\mbox{--}1$ on $1000003$ and $2097143$.
+
+\begin{table}[ht]
+\begin{center}
+\footnotesize
+\setlength\tabcolsep{3.5pt}
+\begin{tabular}{|r|r|r|r|r|l|l|r|r|}
+\hline
+$p$ & $b$ & $n$ & $m$ & $d$ & $\vartheta$ status / $\dim R^*_\vartheta$ & $\vartheta'$ status / $\dim R^*_{\vartheta'}$ & $d-r_\vartheta$ & $d-r_{\vartheta'}$ \\
+\hline
+14887   & 14 & 510  & 365  & 151 & refuted (1.3~s)      & refuted (1.2~s)      & --- & --- \\
+16487   & 15 & 528  & 386  & 154 & refuted (1.6~s)      & refuted (1.2~s)      & --- & --- \\
+20663   & 15 & 650  & 444  & 211 & $=m$: $\approx 160$  & ---                  & $\approx 51$ & --- \\
+29879   & 15 & 692  & 472  & 223 & $=m$: $202$ ($+21$)  & refuted (14.8~s)     & 21  & --- \\
+32713   & 15 & 612  & 419  & 194 & $=m$: $171$ ($+23$)  & refuted (7.2~s)      & 23  & --- \\
+32801   & 16 & 645  & 448  & 206 & refuted (19.7~s)     & refuted (5.3~s)      & --- & --- \\
+40009   & 16 & 713  & 489  & 230 & $=m$: $206$ ($+24$)  & refuted (30.9~s)     & 24  & --- \\
+57347   & 16 & 625  & 450  & 194 & refuted (4.1~s)      & refuted (2.6~s)      & --- & --- \\
+57991   & 16 & 784  & 531  & 256 & $=m$: $236$ ($+20$)  & $=m$: $219$ ($+37$)  & 20  & 37  \\
+58511   & 16 & 783  & 530  & 256 & $=m$: $236$ ($+20$)  & refuted (80.9~s)     & 20  & --- \\
+65521   & 16 & 713  & 482  & 232 & $=m$: $201$ ($+31$)  & refuted (22.1~s)     & 31  & --- \\
+65537   & 17 & 825  & 560  & 274 & $=m$: $241$ ($+33$)  & refuted (140~s)      & 33  & --- \\
+81919   & 17 & 839  & 566  & 278 & $=m$: $247$ ($+31$)  & $=m$: $242$ ($+36$)  & 31  & 36  \\
+100003  & 17 & 903  & 613  & 299 & $=m$: $277$ ($+22$)  & $=m$: $274$ ($+25$)  & 22  & 25  \\
+131071  & 17 & 891  & 596  & 298 & $=m$: $273$ ($+25$)  & $=m$: $271$ ($+27$)  & 25  & 27  \\
+262139  & 18 & 969  & 649  & 327 & $=m$: $299$ ($+28$)  & $=m$: $297$ ($+30$)  & 28  & 30  \\
+524287  & 19 & 1196 & 790  & 409 & $=m$: $382$ ($+27$)  & $=m$: $380$ ($+29$)  & 27  & 29  \\
+1000003 & 20 & 1343 & 891  & 458 & $=m$: $439$ ($+19$)  & $=m$: $439$ ($+19$)  & 19  & 19  \\
+2097143 & 21 & 1537 & 1005 & 535 & $=m$: $505$ ($+30$)  & $=m$: $504$ ($+31$)  & 30  & 31  \\
+\hline
+\end{tabular}
+\end{center}
+\caption{\label{tab:primejam} Matrix-free log-det ADMM (\texttt{sat01theta
+--jam}, $\gamma=10^{-10}$, $\varepsilon=10^{-7}$) on surviving primes across
+14--21 bits. Refutations are Cholesky-certified ($m-u\ge 4.9\cdot 10^{-8}$);
+at $=m$, $\dim R^*$ and $(+\rank W)$ sum to $d=\dim L_A$. Notice the
+16--17-bit $\vartheta'$ overlap ($57991$ vs $65537$) and the collapse of
+$\dim R^*_\vartheta-\dim R^*_{\vartheta'}$ from $17$ to $0\mbox{--}1$.}
+\end{table}
+
+Exporting $B,Y,W$, contradictions, and active Schrijver edges with
+\texttt{sat01theta} (\texttt{--jam --dump}) and decoding the dual-certificate
+subspace $W=B^TUB$ via \texttt{bench/inspect\_jam.py} reveals what
+distinguishes the $d-\dim R^*$ constrained directions geometrically. First, forced literals are
+almost absent under $\vartheta$: dead variables ($M_{ii}=0$) and implied
+twins ($M_{ii}=M_{jj}=M_{ij}$) contribute $0$ dimensions on \gr{cubic20_1},
+$J_5$, $60491$, $57991$, $131071$, $262139$ and $1000003$ (only $1/23$ on
+$32713$ and $2/31$ on $81919$). Second, Proposition~\ref{prop:bipartitecut}'s
+{\em disconnected equation-pair cuts} explain {\em 100\%} of $W$ on the
+cubic Hamilton cycle instances --- $8/8$ dimensions on \gr{cubic20_1} and
+$18/18$ on $J_5$ (every principal cosine $>0.999999$), where they are local
+1--4-step flow-conservation cuts around the fixed vertex $v_0$ equating
+edge-entry sums at distance $k$ to position-occupancy sums.
+
+On factoring instances, one round of Proposition~\ref{prop:bipartitecut}
+cuts already spans 40--80\% of $W$ ($7/23$ on $32713$, $7/20$ on $57991$,
+$10/25$ on $131071$, $12/28$ on $262139$, $15/19$ on $1000003$, with a
+second round adding $1\mbox{--}3$ dimensions). Extracting a sparse basis of
+$W$ in the multiplier circuit's variables (partial products $a(r,c)$, column
+sums $b(r,c)$, carries $q(r,c)$, factor bits $x_i,y_j$) decomposes the
+entire dual subspace into four geometric families:
+\begin{enumerate}
+\item {\em 1D row-(0+1) carry chain ($b-10$ dimensions):} in columns
+$k=4,\dots,b-7$, equation-pair cuts enforce the carry-propagation identity
+\[ \neg b(0,k)\land b(1,k)\land q(0,k-1) \;=\; \neg b(1,k+1)\land q(0,k), \]
+contributing strictly $b-10$ independent directions ($5$ on $32713$, $6$ on
+$57991$, $7$ on $131071$, $8$ on $262139$, $10$ on $1000003$). Because
+row~0 is anchored at the top edge of the tableau, this 1D chain runs across
+the full product width, whereas every deeper row $r\ge 2$ sits inside the
+unanchored 2D interior and contributes nothing to $W$.
+\item {\em $O(1)$ LSB multi-bit parity laws (columns 3--6, beyond
+equation-pair cuts):} sparse conservation laws coupling two pairs of factor
+bits. On $57991$, $W$ contains the exact law
+$(x_2\oplus y_1)+(x_3\oplus y_3)=1$ (equivalently
+$x_2\oplus y_1\oplus x_3\oplus y_3=1$): all four cross-pairs between its
+terms are non-contradictions in $\Gamma$ (so neither 1-step contradiction
+analysis nor Proposition~\ref{prop:bipartitecut} can see it), yet their
+quadratic cross-terms vanish identically on every $Y\in F_\vartheta$ through
+a positive semidefinite combination of nearby adder contradictions.
+\item {\em $O(1)$ MSB overflow carry chains and hidden full-adder
+7-cliques:} near the top bit of $p$, carry-out constraints rule out the
+$(1,1,1)$ state of boundary full adders, yielding hidden 7-variable
+contradiction cliques ($\sum_{a\ne 111} l_a=1$: four on $81919$, two on
+$60491$) alongside short overflow chains.
+\item {\em Extra Schrijver bridges ($R^*_\vartheta\setminus R^*_{\vartheta'}$):}
+under $\vartheta'$, $4800\mbox{--}6100$ compatible pairs become active at
+$X_{ij}=0$, linking MSB and LSB adder states and killing 1--2 MSB carry
+variables (such as $q(5,18)$ on $1000003$). As the 2D interior widens, these
+bridges lose leverage across the tableau and their added rank collapses from
+$17$ on $57991$ to $5$ on $81919$, $2$ on $131071\mbox{--}524287$, and
+$0\mbox{--}1$ on $1000003$ and $2097143$.
+\end{enumerate}
+
+Thus full SAT01 propagation and the Lov\'asz/Schrijver semidefinite
+relaxations hit the {\em exact same} geometric barrier on factoring. While
+the circuit's nullspace grows quadratically ($d=\Theta(b^2)$), every linear
+conservation law that $\vartheta$ and $\vartheta'$ discover lives on the 1D
+boundary of the multiplication tableau, giving
+\[ d-\dim R^*_{\vartheta'}=b+O(1), \qquad
+   \frac{\dim R^*_{\vartheta'}}{d}=1-O(1/b)\to 1. \]
+Once the 2D interior separates the LSB and MSB boundaries around 16--17
+bits, neither propagation nor $\vartheta'$ can bridge them, explaining both
+the refutation cutoff and why the smallest jam retains an asymptotically
+full fraction of $L_A$.
 
 \subsection{Combinatorial SAT01 propagation and branching}
 \label{sec:sat01search}
 
-Because $\vartheta'$ loses refutation power at 17-bit primes and leaves
-non-Hamiltonian cubic graphs at $\vartheta'=m$, solving larger instances
-rests on SAT01's combinatorial propagation and search. Profiling the v4.1
-solver on hard instances (22 benchmarks: eight non-Hamiltonian graphs
-Coxeter, $J_7$--$J_{13}$, $GP(17,2)$--$GP(29,2)$; four satisfiable cubic
-graphs of 40--60 vertices; five 20--26-bit primes $1000003$--$67108859$; and
-five 20--27-bit composites up to $100160063=10007\cdot10009$) showed over
-90\% of runtime in four bottlenecks: per-call heap allocations in
-\texttt{find\_covering\_vars}, \texttt{std::map} lookup and smallest-index
-re-testing in \texttt{propagate}, scalar bit counting in
-\texttt{import\_modified}, and $O(n^3/64)$ bitset erasure and unhashed twin
-scans in \texttt{pack}.
+Because $\vartheta'$ loses refutation power across 16--17-bit primes and
+leaves non-Hamiltonian cubic graphs at $\vartheta'=m$, solving larger
+instances rests on SAT01's combinatorial propagation and search. Profiling
+the v4.1 solver on hard instances (22 benchmarks: eight non-Hamiltonian
+graphs Coxeter, $J_7$--$J_{13}$, $GP(17,2)$--$GP(29,2)$; four satisfiable
+cubic graphs of 40--60 vertices; five 20--26-bit primes
+$1000003$--$67108859$; and five 20--27-bit composites up to
+$100160063=10007\cdot10009$) showed over 90\% of runtime in four hotspots:
+per-call heap allocations in \texttt{find\_covering\_vars},
+\texttt{std::map} lookup and smallest-index re-testing in
+\texttt{propagate}, scalar bit counting inside \texttt{import\_modified},
+and $O(n^3/64)$ bitset erasure and unhashed twin scans in \texttt{pack}.
 
 Replacing these with exact equivalents --- bitmask \texttt{free\_mask} and
 \texttt{active\_free} (eliminating \texttt{Excluded} state writes),
@@ -2824,17 +3136,18 @@ $GP(23,2)$ 25.23~s to 4.22~s; $100160063$ 12.63~s to 2.18~s) and solving
 both v4.1 timeouts ($J_{13}$ in 11.01~s, $GP(29,2)$ in 26.46~s).
 
 On the search side, all variables of a Hamilton cycle instance have equation
-degree 2 while equation sizes span 3 to 59, so v4.1's \texttt{default}
-branching rule (maximum equation degree, tie-break minimum foe-weight)
-systematically branches in the largest equations. Adding five opt-in
-branching heuristics (\texttt{-b<mode>} in \texttt{sat01}; all 132 runs on
-the 22-instance suite independently verified against the binary constraints)
-exposes a sharp trade-off (Table~\ref{tab:sat01search}):
+degree 2 while equation sizes span 3 to 59, so v4.1's legacy \texttt{deg}
+branching rule (maximum equation degree, tie-break minimum foe-weight;
+\texttt{-bdeg}) systematically branches in the largest equations. Adding
+five alternative branching heuristics (\texttt{-b<mode>} in \texttt{sat01};
+all 132 runs on the 22-instance suite independently verified against the
+binary constraints) exposes a sharp trade-off (Table~\ref{tab:sat01search}):
 \begin{itemize}
 \item Restricting to minimum-size equations with the Freeman--Heule
 balanced product rule (\texttt{bal}: pick a minimum-size equation maximizing
 $\sum_{u\in e}\log(1+\mbox{foe\_weight}(u))$, then branch on maximum degree
-and foe-weight) wins on both families, cutting total guesses from 2077 to
+and foe-weight; now the default in \texttt{sat01}) wins on both families,
+cutting total guesses from 2077 to
 650 and wall time from 55.50~s to 38.12~s (9.27$\times$ combined over v4.1
 on the 20 baseline instances; $J_{11}$ 1.93~s, 17.7$\times$ over v4.1;
 $100160063$ 0.40~s, 31.6$\times$ over v4.1). Plain fail-first minimum-size
@@ -2845,19 +3158,19 @@ in binary equations.
 search off minimal equations on large UNSAT instances ($J_{13}$ 15.18~s,
 $67108859$ 4.12~s), while 1-step full-propagation strong branching with
 failed-literal elimination (\texttt{probe}) achieves the smallest trees by
-far (273 total guesses, 7.6$\times$ fewer than \texttt{default}; $GP(29,2)$
-11 guesses vs 308) and beats \texttt{default} on $GP(23,2)$, $GP(29,2)$ and
+far (273 total guesses, 7.6$\times$ fewer than \texttt{deg}; $GP(29,2)$
+11 guesses vs 308) and beats \texttt{deg} on $GP(23,2)$, $GP(29,2)$ and
 $100160063$, at higher per-node cost (59.41~s total).
 \item Stress tests on three larger instances confirm both the speedup and
-why \texttt{default} remains a sound default: the 28-bit prime $268435399$
-is refuted in 3.46~s by \texttt{bal} (5.22~s by \texttt{default}), the
-28-bit balanced semiprime $268828591=16411\cdot16381$ is factored in 0.79~s
-by \texttt{default} (1.26~s by \texttt{bal}), and the 60-vertex flower snark
-$J_{15}$ is refuted in 29.71~s by \texttt{default} (1554 guesses, max depth
-5) against 31.17~s by \texttt{bal} (767 guesses, max depth 9). On flower
-snarks $J_k$, \texttt{bal}'s local minimal-equation splits follow
+why keeping \texttt{-bdeg} available remains useful: the 28-bit prime
+$268435399$ is refuted in 3.46~s by \texttt{bal} (5.22~s by \texttt{deg}),
+the 28-bit balanced semiprime $268828591=16411\cdot16381$ is factored in
+0.79~s by \texttt{deg} (1.26~s by \texttt{bal}), and the 60-vertex flower
+snark $J_{15}$ is refuted in 29.71~s by \texttt{deg} (1554 guesses, max
+depth 5) against 31.17~s by \texttt{bal} (767 guesses, max depth 9). On
+flower snarks $J_k$, \texttt{bal}'s local minimal-equation splits follow
 $47\to191\to767$ with depth growing by $+2$ per two petals, whereas
-\texttt{default}'s global branching stays shallow and overtakes \texttt{bal}
+\texttt{deg}'s global branching stays shallow and overtakes \texttt{bal}
 at $J_{15}$.
 \end{itemize}
 
@@ -2871,7 +3184,7 @@ mode & solved & total (s) & guesses & HCP (s / g) & fac (s / g) & $J_{13}$/$GP(2
 \hline
 v4.1 (base) & 20/22 & $>$241 & ---   & ---          & 39.01 / 183   & TOUT / TOUT   & 11.48 / 12.63 \\
 \hline
-default     & 22/22 & 55.50  & 2077  & 48.41 / 1894 & 7.08 / 183    & 11.01 / 26.46 & 2.01 / 2.18 \\
+deg (v4.1)  & 22/22 & 55.50  & 2077  & 48.41 / 1894 & 7.08 / 183    & 11.01 / 26.46 & 2.01 / 2.18 \\
 mrv         & 22/22 & 48.66  & 657   & 41.56 / 480  & 7.09 / 177    & 8.50 / 17.50  & 2.00 / 2.20 \\
 mrvf        & 22/22 & 41.91  & 640   & 34.25 / 429  & 7.66 / 211    & 7.96 / 17.62  & 2.00 / 2.88 \\
 \textbf{bal}& 22/22 & \textbf{38.12} & 650 & \textbf{33.62} / 424 & \textbf{4.50} / 226 & \textbf{7.91} / \textbf{17.10} & \textbf{1.53} / \textbf{0.40} \\
@@ -2884,8 +3197,8 @@ probe       & 22/22 & 59.41  & \textbf{273} & 51.61 / \textbf{197} & 7.81 / \tex
 the 22 hard benchmark instances (12 Hamilton cycle, 10 factoring; 60~s
 timeout per instance; all 132 solutions verified). \texttt{v4.1} solved 20
 instances in 121.55~s and timed out on $J_{13}$ and $GP(29,2)$; on those 20
-instances fast \texttt{default} takes 18.03~s (6.74$\times$) and
-\texttt{bal} takes 13.11~s (9.27$\times$).}
+instances fast \texttt{deg} takes 18.03~s (6.74$\times$) and
+\texttt{bal} (now the default) takes 13.11~s (9.27$\times$).}
 \end{table}
 
 \section{Conclusions and open questions}
@@ -2936,13 +3249,14 @@ vector solution (Theorem~\ref{thm:vector}), and by a Schur-complement
 reduction on $L_A$ (Proposition~\ref{prop:schur}) both $\vartheta<m$ and
 Schrijver's strengthening $\vartheta'<m$ can be tested matrix-free at
 $O(n^2d)$ per step and certified by Cholesky factorization. On factoring,
-$\vartheta'$ strictly extends $\vartheta$: it refutes all six primes below
-$2^{16}$ that propagation leaves open (including 32713 and 65521) in
-seconds, plus light-preprocessed 1009 and 14887, before hitting a sharp
-cutoff at 17 bits where nonnegative vector solutions appear; on
-non-Hamiltonian cubic graphs, every snark surviving propagation admits
-nonnegative vector Hamilton cycles ($\vartheta'=m$;
-Section~\ref{sec:sat01comp}). Because semidefinite pruning loses power at
+$\vartheta'$ strictly extends $\vartheta$: it refutes all six
+Table~\ref{tab:sat01unsat} primes below $2^{16}$ (including 32713 and
+65521) in seconds, plus light-preprocessed 1009 and 14887 and 17-bit 65537,
+before nonnegative vector solutions take over across the overlapping
+16--17-bit boundary (starting at 16-bit 57991); on non-Hamiltonian cubic
+graphs, every snark surviving propagation admits nonnegative vector
+Hamilton cycles ($\vartheta'=m$; Sections~\ref{sec:sat01comp}
+and~\ref{sec:primegeom}). Because semidefinite pruning loses power around
 17 bits and costs orders of magnitude more per node than combinatorial
 propagation, practical gains on harder SAT01 instances come from
 re-engineering propagation and packing (6.74$\times$ exact speedup) and
@@ -2971,16 +3285,31 @@ the orthant (Section~\ref{sec:surface}), but without nonnegativity it finds
 nothing, and the points of the intersection turn negative as soon as they
 leave a solution.
 
-Nor does shrinking the degenerate eigenspace. The top eigenspace of every
-Lov\'asz-optimal wrapper contains the subspace $R^*$ spanned by all
-Lov\'asz optima, and when $\vartheta=m$ the optimality of $H_A$ turns the
-computation of $R^*$ into a spectrahedron over $L_A$ without an objective
-(Proposition~\ref{prop:face}). Exact sparse elimination and a small interior
-point method give $R^*$ with a certificate of minimality, also on an
-instance beyond CSDP. $R^*$ is the span of the solutions only on instances
-that are easy anyway; on the others it keeps 91 to 95\% of $L_A$, and the
-Douglas--Rachford search gains nothing consistent from the smaller sphere
-(Section~\ref{sec:minjam}).
+Nor does shrinking the degenerate eigenspace or passing to Schrijver's
+$\vartheta'$. The top eigenspace of every Lov\'asz-optimal wrapper contains
+the subspace $R^*$ spanned by all Lov\'asz optima, and when $\vartheta=m$
+the optimality of $H_A$ turns the computation of $R^*$ into a spectrahedron
+over $L_A$ without an objective (Proposition~\ref{prop:face}). Exact sparse
+elimination and a small interior point method give $R^*$ with a certificate
+of minimality, and a Schur-complement reduction with a log-determinant
+barrier (Proposition~\ref{prop:schur}, Section~\ref{sec:thetaprime})
+recovers both $R^*_\vartheta$ and $R^*_{\vartheta'}$ matrix-free in
+$O(n^2)$ memory while certifying $\vartheta'<m$ two orders of magnitude
+faster than CSDP. On easy instances $R^*$ is the span of the solutions; on
+harder ones the dual subspace $W=B^TUB$ exposes the exact geometric
+obstruction (Section~\ref{sec:primegeom}). On cubic Hamilton cycle
+instances 100\% of $W$ consists of local disconnected equation-pair cuts
+(Proposition~\ref{prop:bipartitecut}) around the fixed vertex. On prime
+factoring, both full SAT01 propagation and the $\vartheta/\vartheta'$ SDPs
+see only a 1D boundary strip of the $\Theta(b^2)$ multiplication tableau ---
+removing $O(b)$ variables out of $\Theta(b^2)$ and constraining only
+$d-\dim R^*_{\vartheta'}=b+O(1)$ linear directions (a $b-10$ row-(0+1)
+carry chain plus $O(1)$ LSB parity laws and MSB overflow chains), with
+Schrijver's extra reduction over Lov\'asz collapsing to $0\mbox{--}1$
+dimensions by 20--21 bits. Consequently $R^*_{\vartheta'}$ keeps
+$1-O(1/b)\to 1$ of $L_A$, Douglas--Rachford gains nothing consistent from
+the smaller sphere (Section~\ref{sec:minjam}), and solving larger instances
+rests on combinatorial propagation and search (Section~\ref{sec:sat01search}).
 
 Questions left open:
 \begin{enumerate}
@@ -3003,11 +3332,14 @@ was hard for search. (An earlier version of these notes asked whether the
 hard case could be exploited by a search inside the degenerate eigenspace;
 Sections~\ref{sec:qcp} and~\ref{sec:hardness} answer that it cannot in
 general, unless P = NP.)
-\item Under $\vartheta'$, every prime below $2^{16}$ is refuted after SAT01
-propagation (including 32713, where $\vartheta=m$, and 65521), while the
-four largest 17-bit primes ($131071\mbox{--}131041$) keep nonnegative
-vector solutions to residual $\approx2\cdot10^{-6}$. Does every prime from
-17 bits upward satisfy $\vartheta'=m$ after propagation?
+\item Under $\vartheta'$ after SAT01 propagation, the refutation threshold
+overlaps 16--17 bits: the extreme 16-bit prime $57991$ ($d=256$) already
+satisfies $\vartheta'=m$ while the 17-bit Fermat prime $65537$ ($d=274$) is
+still refuted (Section~\ref{sec:primegeom}). What is the largest prime
+refuted by $\vartheta'$ (in particular, does any 18-bit prime have
+$\vartheta'<m$?), and how much refutation power is gained combinatorially
+by adding Proposition~\ref{prop:bipartitecut}'s disconnected equation-pair
+cuts or 2-step parity closure directly to SAT01 propagation?
 \item Contradiction analysis and $\vartheta'$ are incomparable. Declaring
 $x_j$ and $x_k$ contradictory when the instance with $x_j=x_k=1$, after
 propagation, has $\vartheta'$ below its number of equations is a polynomial
