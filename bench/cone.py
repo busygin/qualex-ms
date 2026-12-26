@@ -33,21 +33,128 @@ import jam as J
 import sat01 as S
 
 
+def _bisect(fn, lo, hi, iters=150):
+    flo = fn(lo)
+    if flo == 0.0:
+        return lo
+    if fn(hi) == 0.0:
+        return hi
+    for _ in range(iters):
+        mid = 0.5 * (lo + hi)
+        if mid == lo or mid == hi:
+            break
+        fm = fn(mid)
+        if (flo < 0.0) == (fm < 0.0):
+            lo, flo = mid, fm
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def _min_vnorm(vnorm, a, b):
+    """minimize the strictly convex function vnorm on (a, b) by golden-section search"""
+    phi = 0.5 * (np.sqrt(5.0) - 1.0)
+    lo, hi = a, b
+    x1, x2 = hi - phi * (hi - lo), lo + phi * (hi - lo)
+    f1, f2 = vnorm(x1), vnorm(x2)
+    for _ in range(100):
+        if f1 < f2:
+            hi, x2, f2 = x2, x1, f1
+            x1 = hi - phi * (hi - lo)
+            f1 = vnorm(x1)
+        else:
+            lo, x1, f1 = x1, x2, f2
+            x2 = lo + phi * (hi - lo)
+            f2 = vnorm(x2)
+    return 0.5 * (lo + hi)
+
+
 def roots(lam, gamma, h, rho):
-    """the roots of F in the gaps between consecutive distinct eigenvalues where F
-    changes sign, by bisection"""
-    F = lambda s: np.sum(gamma**2 / (lam - s)) - h - s * rho**2
-    ev = np.unique(np.round(lam, 10))
+    """all real cone roots of F(sigma) = sum_i gamma_i^2/(lam_i - sigma) - h - sigma*rho^2.
+
+    Since F'(sigma) = |v(sigma)|^2 - rho^2, an active gap (a, b) can be non-monotone
+    and hold up to three roots (with the middle root having |v| < rho).  Each active
+    gap is split at the points where |v(sigma)| = rho when min |v| < rho, and the outer
+    intervals inside (lam_min, lam_max) are checked too.
+    """
+    ev_g, g2_g = [], []
+    for l, g in zip(lam, gamma):
+        if ev_g and abs(l - ev_g[-1]) < 1e-9:
+            g2_g[-1] += g * g
+        else:
+            ev_g.append(float(l))
+            g2_g.append(float(g * g))
+    ev_g = np.array(ev_g)
+    g2_g = np.array(g2_g)
+    active = g2_g > 1e-24
+    ev_a = ev_g[active]
+    g2_a = g2_g[active]
+    if len(ev_a) == 0:
+        return [], max(0, len(ev_g) - 1), 0
+
+    def F(s):
+        return float(np.sum(g2_a / (ev_a - s)) - h - s * rho**2)
+
+    def vnorm(s):
+        return float(np.sqrt(np.sum(g2_a / (s - ev_a)**2)))
+
     out = []
-    for a, b in zip(ev[:-1], ev[1:]):
-        lo, hi = a + (b - a) * 1e-9, b - (b - a) * 1e-9
-        if not F(lo) < 0 < F(hi):
+    for a, b in zip(ev_a[:-1], ev_a[1:]):
+        da = b - a
+        eps = 1e-12
+        while a + da * eps > a and F(a + da * eps) >= 0.0:
+            eps *= 0.01
+        lo = a + da * eps
+        eps = 1e-12
+        while b - da * eps < b and F(b - da * eps) <= 0.0:
+            eps *= 0.01
+        hi = b - da * eps
+        if not (lo < hi and F(lo) < 0.0 < F(hi)):
             continue
-        for _ in range(200):
-            mid = 0.5 * (lo + hi)
-            lo, hi = (mid, hi) if F(mid) < 0 else (lo, mid)
-        out.append(0.5 * (lo + hi))
-    return out, len(ev) - 1
+        s_min = _min_vnorm(vnorm, lo, hi)
+        if vnorm(s_min) >= rho:
+            out.append(_bisect(F, lo, hi))
+            continue
+        # Non-monotone gap: F'(s) = |v(s)|^2 - rho^2 vanishes at s1 < s_min < s2
+        s1 = _bisect(lambda s: vnorm(s) - rho, lo, s_min) if vnorm(lo) > rho else lo
+        s2 = _bisect(lambda s: vnorm(s) - rho, s_min, hi) if vnorm(hi) > rho else hi
+        F1, F2 = F(s1), F(s2)
+        if s1 > lo and F(lo) < 0.0 <= F1:
+            out.append(_bisect(F, lo, s1))
+        if s2 > s1 and F1 > 0.0 > F2:
+            out.append(_bisect(F, s1, s2))
+        if hi > s2 and F2 <= 0.0 < F(hi):
+            out.append(_bisect(F, s2, hi))
+
+    # Outer intervals inside (ev_g[0], ev_g[-1]), possible when extreme eigenvalues are inactive
+    if ev_g[0] < ev_a[0]:
+        s_far = ev_a[0] - 1.0
+        while vnorm(s_far) > rho:
+            s_far -= 2.0 * (ev_a[0] - s_far)
+        sL = _bisect(lambda s: vnorm(s) - rho, s_far, ev_a[0] - 1e-12 * max(1.0, abs(ev_a[0])))
+        if F(sL) <= 0.0:
+            lo = min(s_far, ev_g[0])
+            while F(lo) <= 0.0:
+                lo -= 2.0 * max(1.0, abs(lo))
+            for cand in (_bisect(F, lo, sL), _bisect(F, sL, ev_a[0] - 1e-12 * max(1.0, abs(ev_a[0])))):
+                if ev_g[0] < cand < ev_g[-1]:
+                    out.append(cand)
+    if ev_g[-1] > ev_a[-1]:
+        s_far = ev_a[-1] + 1.0
+        while vnorm(s_far) > rho:
+            s_far += 2.0 * (s_far - ev_a[-1])
+        sR = _bisect(lambda s: vnorm(s) - rho, ev_a[-1] + 1e-12 * max(1.0, abs(ev_a[-1])), s_far)
+        if F(sR) >= 0.0:
+            hi = max(s_far, ev_g[-1])
+            while F(hi) >= 0.0:
+                hi += 2.0 * max(1.0, abs(hi))
+            for cand in (_bisect(F, ev_a[-1] + 1e-12 * max(1.0, abs(ev_a[-1])), sR), _bisect(F, sR, hi)):
+                if ev_g[0] < cand < ev_g[-1]:
+                    out.append(cand)
+
+    # Filter out any root coinciding numerically with an inactive eigenvalue
+    out = sorted(s for s in out if np.min(np.abs(ev_g - s)) > 1e-11)
+    return out, len(ev_g) - 1, max(0, len(ev_a) - 1)
 
 
 def generators(a, xi, eta):
@@ -93,19 +200,21 @@ def main():
         lam, V = np.linalg.eigh(Q.T @ H0 @ Q)
         gamma = V.T @ (Q.T @ H0 @ c)
         h = c @ H0 @ c - 1.0
-        rs, gaps = roots(lam, gamma, h, rho)
-        print("%s: n=%d m=%d, the sphere has %d directions, rho=%.4g; F has a root in %d of %d gaps"
-              % (inst, n, m, k, rho, len(rs), gaps))
+        rs, gaps, active_gaps = roots(lam, gamma, h, rho)
+        print("%s: n=%d m=%d, the sphere has %d directions, rho=%.4g; F has %d roots in %d active gaps (%d total)"
+              % (inst, n, m, k, rho, len(rs), active_gaps, gaps))
         if not rs:
             continue
-        sigma = min(rs, key=lambda s: np.linalg.norm(gamma / (s - lam)))
-        v = gamma / (sigma - lam)
+        def vertex(s):
+            return np.where(np.abs(gamma) > 1e-12, gamma / (s - lam), 0.0)
+        sigma = min(rs, key=lambda s: np.linalg.norm(vertex(s)))
+        v = vertex(sigma)
         a = lam - sigma
         P, N = a > 0, a < 0
         print("  vertex nearest the centre: sigma=%.6g, |v|/rho=%.4f, %d directions above sigma, %d below;"
               " %d roots with the vertex inside the ball"
               % (sigma, np.linalg.norm(v) / rho, P.sum(), N.sum(),
-                 sum(np.linalg.norm(gamma / (s - lam)) < rho for s in rs)))
+                 sum(np.linalg.norm(vertex(s)) < rho for s in rs)))
         hit = 0
         for b0 in range(0, args.samples, 10000):
             nb = min(10000, args.samples - b0)
@@ -126,8 +235,9 @@ def main():
               % (len(K), np.linalg.norm(u) / rho, xs @ H0 @ xs, sp, sn))
         xi0, eta0 = np.sqrt(a[P]) * d[P] / sp, np.sqrt(-a[N]) * d[N] / sn
         pts, _ = meet(v, generators(a, xi0[:, None], eta0[:, None]), rho)
+        d_sol, d_other = sorted(np.linalg.norm(pts - u[:, None], axis=0))
         print("  its generator meets the sphere at the solution (distance %.1e) and %.4g rho from it"
-              % tuple(sorted(np.linalg.norm(pts - u[:, None], axis=0) / np.array([1.0, rho]))))
+              % (d_sol, d_other / rho))
         for eps in (1e-3, 1e-2, 1e-1):
             xi = xi0[:, None] + eps * rng.standard_normal((P.sum(), 1000))
             eta = eta0[:, None] + eps * rng.standard_normal((N.sum(), 1000))

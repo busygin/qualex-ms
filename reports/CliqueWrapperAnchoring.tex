@@ -1912,9 +1912,13 @@ The intersection thus has dimension $|I_+|+|I_-|-2=k-2$, and for
 $\Sigma=\Sigma_A$ (with $\bar x$ its centre, $Q$ an orthonormal basis of
 $\{x\in L_A:\ z^Tx=0\}$ and $\rho^2=1/m-\|\bar x\|^2$) and $H=H_0$ it costs
 one eigendecomposition of order $k$ and one scalar equation.
-\texttt{bench/cone.py} checks it (\texttt{bench/runs/sat01/cone-2026-10-10.txt}).
-On 14471, where $k=148$, (\ref{eq:conesigma}) has a root in 145 of the 147
-gaps of the spectrum of $M$. On the five instances checked (14471, 32399,
+\texttt{bench/cone.py} checks it (\texttt{bench/runs/sat01/cone-2026-12-25.txt}).
+On 14471, where $k=148$, (\ref{eq:conesigma}) has a root in all 147
+gaps of the spectrum of $M$ (since the derivative of
+(\ref{eq:conesigma})'s left minus right side is $\|v(\sigma)\|^2-\rho^2$,
+an active gap can be non-monotone and hold up to three roots, so the
+script splits every gap where $\min\|v\|<\rho$ at $\|v\|=\rho$ and checks
+the outer intervals as well). On the five instances checked (14471, 32399,
 60491, the dodecahedron and $GP(13,2)$), the points of
 Proposition~\ref{prop:cone} satisfy both equations to within
 $2\cdot10^{-13}$, and the solution found by exact cover search lies on the
