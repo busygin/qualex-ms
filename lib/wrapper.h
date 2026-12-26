@@ -11,6 +11,8 @@
 #ifndef WRAPPER_H
 #define WRAPPER_H
 
+#include <vector>
+
 #include "dr.h"
 #include "graph.h"
 
@@ -22,6 +24,15 @@ void build_wrapper(Graph& g, MaxCliqueInfo& info, double* a);
 // in [0,1) from seed (or 1 when uniform is set)
 void perturb_wrapper(Graph& g, MaxCliqueInfo& info, double* a, double eta,
                      bool uniform, unsigned long long seed);
+
+// defect_wrapper() charges the non-edges exploited by a stationary point x
+// (in Motzkin-Straus variables): h_ij -= eta * q_i * q_j * z_i * z_j, where
+// q_i = max(0, x_i) / w_i normalized to max q_i = 1.  With outside_only true,
+// only non-edges with both endpoints outside info.clique are touched, keeping
+// Theorem 8 anchoring on Q exact.
+bool defect_wrapper(Graph& g, MaxCliqueInfo& info, double* a,
+                    const std::vector<double>& x, double eta,
+                    bool outside_only = false);
 
 // anchor_wrapper() lowers free entries so that the incumbent clique meets the
 // hypothesis of Theorem 8 (to the fraction theta); false if there is nothing

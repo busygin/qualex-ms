@@ -10,6 +10,8 @@
 #ifndef QUALEX_H
 #define QUALEX_H
 
+#include <vector>
+
 #include "dr.h"
 #include "graph.h"
 
@@ -23,8 +25,11 @@
 // dr, unless null, says where the Douglas-Rachford stage (QMS_DR) drives the
 // points of its spheres: its projection replaces the one onto the nonnegative
 // orthant, and its surfaces are further sets the points have to lie on (see
-// DRTargets).
+// DRTargets).  best_x, unless null, receives the top-ranked stationary point
+// vector x (in Motzkin-Straus variables, up to positive scale) for outer
+// defect-penalty loops.
 bool qualex_ms(MaxCliqueInfo& graph_info, double* a, double target = 0.0,
-               const DRTargets* dr = nullptr);
+               const DRTargets* dr = nullptr,
+               std::vector<double>* best_x = nullptr);
 
 #endif  // QUALEX_H

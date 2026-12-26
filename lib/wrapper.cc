@@ -11,6 +11,7 @@
 #include <string.h>
 #include <math.h>
 #include <float.h>
+#include <algorithm>
 #include <list>
 #include <memory>
 #include <vector>
@@ -157,7 +158,7 @@ bool anchor_wrapper(Graph& g, MaxCliqueInfo& info, double* a, double theta,
     wq += g.weights[*ci];
   }
   vector<double> att(n,0.0), miss(n,0.0);
-  double c_min = HUGE_VAL, c_max = -HUGE_VAL;
+  double c_min = HUGE_VAL, c_max = -HUGE_VAL, c_hi = HUGE_VAL;
   int i;
   for(i=0;i<n;++i) {
     if(in_q.at(i)) continue;
@@ -169,40 +170,94 @@ bool anchor_wrapper(Graph& g, MaxCliqueInfo& info, double* a, double theta,
     if(!(miss[i]>0.0)) return false;  // Q is not maximal
     if(att[i]<c_min) c_min = att[i];
     if(att[i]>c_max) c_max = att[i];
+    if(att[i]+miss[i]<c_hi) c_hi = att[i]+miss[i];
   }
   if(c_min>c_max) return false;  // Q is the whole graph
 
-  // the correction to the attachment of each vertex outside Q
+  // Target attachment C = c_hi - gamma (on the standard wrapper c_hi = W(Q)
+  // and att[i] + miss[i] = W(Q), so any gamma > 0 yields t_i = 1 - gamma/miss_i
+  // < 1 strictly, hence h_ij < z_i z_j strictly, a proper clique wrapper).
+  // Default ("max"): C = c_min (gamma = max miss_i), keeping h_ij <= 0.
+  // "nn"/"min": gamma = min miss_i (100% nonnegative proper wrapper, h >= 0).
+  // "harm": weight-weighted harmonic mean of miss_i (minimizes ||H - H_0||_F).
+  // "p<K>": K-th percentile of miss_i (0 < K < 100).
   vector<int> outside;
-  vector<double> d;
-  for(i=0;i<n;++i) {
-    if(in_q.at(i)) continue;
-    outside.push_back(i);
-    d.push_back(theta*(c_min-att[i]));
+  for(i=0;i<n;++i) if(!in_q.at(i)) outside.push_back(i);
+  const char* level = getenv("QMS_ANCHOR_LEVEL");
+  double target_c = c_min;
+  bool custom_level = level!=NULL && strcmp(level,"max")!=0;
+  if(custom_level) {
+    double gamma = c_hi-c_min;
+    if(strcmp(level,"nn")==0 || strcmp(level,"min")==0 ||
+       strncmp(level,"nn",2)==0) {
+      double mult = 1.0;
+      if(strcmp(level,"nn")!=0 && strcmp(level,"min")!=0) mult = atof(level+2);
+      if(!(mult>0.0)) mult = 1.0;
+      gamma = HUGE_VAL;
+      for(int v : outside) if(miss[v]<gamma) gamma = miss[v];
+      gamma *= mult;
+    } else if(strcmp(level,"harm")==0) {
+      double wsum = 0.0, invsum = 0.0;
+      for(int v : outside) {
+        wsum += g.weights[v];
+        invsum += g.weights[v]/miss[v];
+      }
+      if(invsum>0.0) gamma = wsum/invsum;
+    } else if(level[0]=='p' && level[1]!='\0') {
+      double pct = atof(level+1);
+      if(pct>0.0 && pct<100.0) {
+        vector<double> ms;
+        ms.reserve(outside.size());
+        for(int v : outside) ms.push_back(miss[v]);
+        sort(ms.begin(),ms.end());
+        size_t idx = (size_t)((pct/100.0)*(ms.size()-1));
+        gamma = ms[idx];
+      }
+    }
+    if(gamma>0.0) target_c = c_hi-gamma;
   }
+
+  // the correction to the attachment of each vertex outside Q
+  vector<double> d;
+  d.reserve(outside.size());
+  for(int v : outside) d.push_back(theta*(target_c-att[v]));
 
   // experimental control: QMS_ANCHOR_SHUFFLE=<seed> deals the same
-  // corrections out to the outside vertices in a random order.  Every entry
-  // still only goes down and as much is taken off the attachments in total,
-  // but they are no longer equalized, so what the anchoring buys beyond this
-  // control is what meeting Theorem 8 buys.
+  // corrections out to the outside vertices in a random order.  At default
+  // level ("max") every d[k] <= 0 so shuffling d keeps h_ij <= 0.  At a
+  // custom level where d[k] can be positive, shuffle the relative entries
+  // t_k = d[k]/miss[v] instead so every entry still satisfies h_ij < z_i z_j
+  // (a proper wrapper) with the exact same relative-entry distribution.
   const char* shuffle = getenv("QMS_ANCHOR_SHUFFLE");
-  if(shuffle!=NULL) {
+  vector<double> t_out(outside.size(),0.0);
+  if(shuffle!=NULL && custom_level) {
+    for(size_t k=0;k<outside.size();++k) t_out[k] = d[k]/miss[outside[k]];
     unsigned long long seed = strtoull(shuffle,NULL,10);
-    for(size_t k=d.size();k>1;--k) {
+    for(size_t k=t_out.size();k>1;--k) {
       seed = seed*6364136223846793005ULL + 1442695040888963407ULL;
       size_t r = (size_t)((seed>>33)%k);
-      double tmp = d[k-1]; d[k-1] = d[r]; d[r] = tmp;
+      double tmp = t_out[k-1]; t_out[k-1] = t_out[r]; t_out[r] = tmp;
     }
+  } else {
+    if(shuffle!=NULL) {
+      unsigned long long seed = strtoull(shuffle,NULL,10);
+      for(size_t k=d.size();k>1;--k) {
+        seed = seed*6364136223846793005ULL + 1442695040888963407ULL;
+        size_t r = (size_t)((seed>>33)%k);
+        double tmp = d[k-1]; d[k-1] = d[r]; d[r] = tmp;
+      }
+    }
+    for(size_t k=0;k<outside.size();++k) t_out[k] = d[k]/miss[outside[k]];
   }
 
-  double t_min = 0.0;
+  double t_min = 0.0, t_max = 0.0;
   long touched = 0;
   for(size_t k=0;k<outside.size();++k) {
     i = outside[k];
-    double t = d[k]/miss[i];
+    double t = t_out[k];
     if(t==0.0) continue;
     if(t<t_min) t_min = t;
+    if(t>t_max) t_max = t;
     for(ci=info.clique.begin();ci!=info.clique.end();++ci) {
       int j = *ci;
       if(g.mates[i].at(j)) continue;
@@ -211,13 +266,144 @@ bool anchor_wrapper(Graph& g, MaxCliqueInfo& info, double* a, double theta,
       ++touched;
     }
   }
-  if(report && getenv("QMS_STATS")!=NULL)
+
+  // experimental: QMS_ANCHOR_VV=<alpha> adds a Schur-complement negative
+  // correction E_VV = -(alpha/W(Q)) * P_{non-edges(V)}(max(0, B B^T)) on the
+  // outside-outside non-edges, where B is the V x Q anchoring block.  This
+  // leaves Q x V untouched (so Theorem 8 remains exact) while opposing the
+  // positive singular-value spike of the off-diagonal block B.
+  const char* vv_env = getenv("QMS_ANCHOR_VV");
+  double vv_alpha = vv_env!=NULL ? atof(vv_env) : 0.0;
+  long vv_touched = 0;
+  if(vv_alpha>0.0 && !outside.empty()) {
+    int n_out = (int)outside.size();
+    vector<int> qv(info.clique.begin(),info.clique.end());
+    int n_q = (int)qv.size();
+    // B stored column-major: n_out x n_q
+    vector<double> bmat((size_t)n_out*n_q,0.0);
+    for(int r=0;r<n_q;++r) {
+      int qj = qv[r];
+      double zq = info.sqrtw[qj];
+      for(int k=0;k<n_out;++k) {
+        int vi = outside[k];
+        if(t_out[k]!=0.0 && !g.mates[vi].at(qj))
+          bmat[(size_t)r*n_out+k] = t_out[k]*info.sqrtw[vi]*zq;
+      }
+    }
+    vector<double> bbt((size_t)n_out*n_out,0.0);
+    cblas_dsyrk(CblasColMajor,CblasLower,CblasNoTrans,n_out,n_q,
+                1.0,bmat.data(),n_out,0.0,bbt.data(),n_out);
+    double scale = vv_alpha/wq;
+    for(int c=0;c<n_out;++c) {
+      int vj = outside[c];
+      for(int r=c+1;r<n_out;++r) {
+        int vi = outside[r];
+        if(g.mates[vi].at(vj)) continue;
+        double val = bbt[(size_t)c*n_out+r];
+        if(val>0.0) {
+          double delta = scale*val;
+          a[vi*n+vj] -= delta;
+          a[vj*n+vi] = a[vi*n+vj];
+          ++vv_touched;
+        }
+      }
+    }
+  }
+
+  if(report && getenv("QMS_STATS")!=NULL) {
     fprintf(stderr,
       "ANCHOR |Q|=%d W(Q)=%g C_i=%g..%g theta=%g t_min=%.4g touched=%ld "
-      "mu*=%g%s\n",
+      "mu*=%g%s",
       (int)info.clique.size(), wq, c_min, c_max, theta, t_min, touched,
-      wq-info.w_min-c_min, shuffle!=NULL ? " shuffled" : "");
+      wq-info.w_min-target_c, shuffle!=NULL ? " shuffled" : "");
+    if(level!=NULL) fprintf(stderr," level=%s C=%g t_max=%.4g",level,target_c,t_max);
+    if(vv_alpha>0.0) fprintf(stderr," vv=%g vv_touched=%ld",vv_alpha,vv_touched);
+    fputc('\n',stderr);
+  }
   return true;
+}
+
+// defect_wrapper() implements the stationary-point defect penalty: given a
+// stationary point x (in Motzkin-Straus variables) from the previous pass, let
+// q_i = max(0, x_i)/w_i normalized to max q_i = 1.  On every non-edge (i,j)
+// where both endpoints carry positive mass, lower h_ij by eta * q_i * q_j *
+// z_i * z_j, directly charging the relaxation for the non-adjacencies it
+// exploited (unlike ice_step("lovasz"), whose top-eigenvector gradient lies
+// 98-100% along the uniform no-op gauge).  With outside_only true, non-edges
+// touching info.clique are left alone so Theorem 8 anchoring stays exact.
+bool defect_wrapper(Graph& g, MaxCliqueInfo& info, double* a,
+                    const vector<double>& x, double eta, bool outside_only) {
+  int& n = g.n;
+  if(!(eta>0.0) || (int)x.size()!=n) return false;
+  vector<double> q(n,0.0);
+  double q_max = 0.0;
+  int active = 0;
+  for(int i=0;i<n;++i) {
+    if(x[i]>0.0) {
+      q[i] = x[i]/g.weights[i];
+      if(q[i]>q_max) q_max = q[i];
+      ++active;
+    }
+  }
+  if(!(q_max>0.0)) return false;
+  for(int i=0;i<n;++i) q[i] /= q_max;
+
+  bool_vector in_q(n);
+  if(outside_only)
+    for(list<int>::iterator ci=info.clique.begin();ci!=info.clique.end();++ci)
+      in_q.put(*ci);
+
+  const char* shuffle = getenv("QMS_DEFECT_SHUFFLE");
+  long touched = 0;
+  double t_min = 0.0;
+  if(shuffle!=NULL) {
+    vector<double> rel;
+    for(int i=0;i<n;++i) {
+      if(outside_only && in_q.at(i)) continue;
+      for(int j=0;j<i;++j) {
+        if((outside_only && in_q.at(j)) || g.mates[i].at(j)) continue;
+        rel.push_back(-eta*q[i]*q[j]);
+      }
+    }
+    unsigned long long seed = strtoull(shuffle,NULL,10);
+    for(size_t k=rel.size();k>1;--k) {
+      seed = seed*6364136223846793005ULL + 1442695040888963407ULL;
+      size_t r = (size_t)((seed>>33)%k);
+      double tmp = rel[k-1]; rel[k-1] = rel[r]; rel[r] = tmp;
+    }
+    size_t k = 0;
+    for(int i=0;i<n;++i) {
+      if(outside_only && in_q.at(i)) continue;
+      for(int j=0;j<i;++j) {
+        if((outside_only && in_q.at(j)) || g.mates[i].at(j)) continue;
+        double t = rel[k++];
+        if(t!=0.0) {
+          a[i*n+j] += t*info.sqrtw[i]*info.sqrtw[j];
+          a[j*n+i] = a[i*n+j];
+          if(t<t_min) t_min = t;
+          ++touched;
+        }
+      }
+    }
+  } else {
+    for(int i=0;i<n;++i) {
+      if(q[i]==0.0 || (outside_only && in_q.at(i))) continue;
+      for(int j=0;j<i;++j) {
+        if(q[j]==0.0 || (outside_only && in_q.at(j)) || g.mates[i].at(j)) continue;
+        double t = -eta*q[i]*q[j];
+        a[i*n+j] += t*info.sqrtw[i]*info.sqrtw[j];
+        a[j*n+i] = a[i*n+j];
+        if(t<t_min) t_min = t;
+        ++touched;
+      }
+    }
+  }
+  if(getenv("QMS_STATS")!=NULL)
+    fprintf(stderr,
+      "DEFECT eta=%g active=%d/%d touched=%ld t_min=%.4g%s%s\n",
+      eta, active, n, touched, t_min,
+      outside_only ? " vv" : "", shuffle!=NULL ? " shuffled" : "");
+  return touched>0;
 }
 
 // project_wrapper() writes P a P into b, P projecting out z = sqrtw as

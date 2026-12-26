@@ -25,9 +25,12 @@ bool meta_greedy_clique(MaxCliqueInfo& graph_info);
 
 // meta_refine_MIN() is Meta-NBIW (Algorithm 3) driven by an arbitrary vertex
 // "appealing" vector x instead of the vertex weights.  NBIW is restarted from
-// each of the n_starts vertices x rates highest (all of them if n_starts<=0).
+// each of the n_starts vertices x rates highest (all of them if n_starts<=0);
+// with by_nw set, the starts are ranked by neighborhood weight x_i + sum x_j
+// instead of x_i alone.
 bool meta_refine_MIN (
-  MaxCliqueInfo& graph_info, double* x, double& best_weight, int n_starts
+  MaxCliqueInfo& graph_info, double* x, double& best_weight, int n_starts,
+  bool by_nw = false
 );
 
 bool meta_greedy_clique(MaxCliqueInfo& graph_info, double* a);

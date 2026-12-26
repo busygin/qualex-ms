@@ -262,24 +262,160 @@ bool init_projected_formulation (
   return true;
 }
 
-// MuRank keeps the few multipliers whose stationary points NBIW has made the
+// MuRank keeps the few candidates whose appealing vectors NBIW has made the
 // heaviest cliques of.  The cheap NBIW pass thus does double duty: it looks
-// for cliques, and it ranks the multipliers for the expensive Meta-NBIW stage.
+// for cliques, and it ranks candidates for the expensive Meta-NBIW stage.
+//
+// In the baseline mode (diverse false), MuRank keeps the first `capacity`
+// distinct multipliers mu of highest NBIW weight.  Because try_outer_ladder()
+// runs first and adjacent quarter-octave steps often tie on weight with
+// cosine > 0.99, that can lock out interior intervals and duplicate Meta-NBIW
+// work.  With diverse true (enabled by QMS_META_COS, QMS_META_EIGDIR, or
+// QMS_META_STRAT), MuRank keeps a bounded per-source pool of L2-normalized
+// appealing vectors and selects up to `capacity` candidates offline by
+// descending NBIW weight subject to signed pairwise cosine <= cos_tol.
+enum MetaSource { META_OUTER = 0, META_INTER = 1, META_THM8 = 2, META_EIGDIR = 3 };
+
+struct MetaCandidate {
+  double mu;
+  double weight;
+  int source;
+  int seq;             // discovery order, for deterministic tie-breaking
+  vector<double> xn;   // L2-normalized appealing vector (NBIW is scale-invariant)
+};
+
+static double vec_dot(const vector<double>& a, const vector<double>& b) {
+  double s = 0.0;
+  size_t n = a.size();
+  for(size_t i=0;i<n;++i) s += a[i]*b[i];
+  return s;
+}
+
 struct MuRank {
   int capacity;
-  double tol;             // multipliers this close are the same stationary point
-  vector<double> mu;      // in decreasing order of weight
+  double tol;          // multipliers this close are the same stationary point
+  bool diverse;        // vector-pool selection instead of scalar mu
+  double cos_tol;      // max signed cosine between selected vectors (1.0 = off)
+  bool strat;          // reserve one slot per non-empty source family first
+  int n_top;           // first n_top slots taken purely by weight before cos_tol
+  int pool_cap;
+  int next_seq;
+  vector<double> mu;   // baseline mode: in decreasing order of weight
   vector<double> weight;
-  MuRank(int _capacity, double _tol): capacity(_capacity), tol(_tol) {}
-  void offer(double m, double w) {
+  vector<MetaCandidate> pool[4];
+
+  MuRank(int _capacity, double _tol, bool _diverse = false,
+         double _cos_tol = 1.0, bool _strat = false, int _n_top = 0)
+    : capacity(_capacity), tol(_tol), diverse(_diverse), cos_tol(_cos_tol),
+      strat(_strat), n_top(_n_top),
+      pool_cap(_capacity*4 > 64 ? _capacity*4 : 64), next_seq(0) {}
+
+  void offer(double m, double w, const double* x, int n, int source) {
     if(capacity<=0) return;
-    size_t i;
-    for(i=0;i<mu.size();++i) if(fabs(mu[i]-m)<=tol) return;
-    for(i=0;i<weight.size() && weight[i]>=w;++i) ;
-    if((int)i>=capacity) return;
-    mu.insert(mu.begin()+i,m);
-    weight.insert(weight.begin()+i,w);
-    if((int)mu.size()>capacity) { mu.pop_back(); weight.pop_back(); }
+    if(!diverse) {
+      size_t i;
+      for(i=0;i<mu.size();++i) if(fabs(mu[i]-m)<=tol) return;
+      for(i=0;i<weight.size() && weight[i]>=w;++i) ;
+      if((int)i>=capacity) return;
+      mu.insert(mu.begin()+i,m);
+      weight.insert(weight.begin()+i,w);
+      if((int)mu.size()>capacity) { mu.pop_back(); weight.pop_back(); }
+      return;
+    }
+    vector<MetaCandidate>& p = pool[source];
+    if((int)p.size()>=pool_cap && p.back().weight>=w) return;
+    double norm2 = 0.0;
+    for(int i=0;i<n;++i) norm2 += x[i]*x[i];
+    if(!(norm2>0.0)) return;
+    double inv = 1.0/sqrt(norm2);
+    vector<double> xn(n);
+    for(int i=0;i<n;++i) xn[i] = x[i]*inv;
+    // Collapse near-duplicates inside each source pool so plateau sweeps on
+    // the outer ladder cannot crowd out genuinely distinct directions.  When
+    // n_top > 0 (exploit-then-explore), keep all distinct vectors in the pool
+    // so the exploit prefix sees the full top-weight ladder.
+    double pool_cos = (cos_tol<1.0 && n_top<=0) ?
+      (cos_tol>0.98 ? cos_tol : 0.98) : (1.0-1e-12);
+    bool has_close = false;
+    for(size_t i=0;i<p.size();++i) {
+      if(vec_dot(xn,p[i].xn)>pool_cos) {
+        if(p[i].weight>=w) return;
+        has_close = true;
+      }
+    }
+    if(has_close) {
+      size_t dst = 0;
+      for(size_t i=0;i<p.size();++i) {
+        if(vec_dot(xn,p[i].xn)<=pool_cos) {
+          if(dst!=i) p[dst] = std::move(p[i]);
+          ++dst;
+        }
+      }
+      p.resize(dst);
+    }
+    size_t pos = 0;
+    while(pos<p.size() && p[pos].weight>=w) ++pos;
+    if((int)pos>=pool_cap) return;
+    MetaCandidate cand{m, w, source, next_seq++, std::move(xn)};
+    p.insert(p.begin()+pos,std::move(cand));
+    if((int)p.size()>pool_cap) p.pop_back();
+  }
+
+  void select(vector<MetaCandidate>& chosen) const {
+    chosen.clear();
+    if(capacity<=0) return;
+    vector<const MetaCandidate*> all;
+    for(int s=0;s<4;++s)
+      for(size_t i=0;i<pool[s].size();++i) all.push_back(&pool[s][i]);
+    if(all.empty()) return;
+    auto by_weight = [](const MetaCandidate* a, const MetaCandidate* b) {
+      if(a->weight!=b->weight) return a->weight>b->weight;
+      return a->seq<b->seq;
+    };
+    sort(all.begin(),all.end(),by_weight);
+    auto fits = [&](const MetaCandidate* c) {
+      if(cos_tol>=1.0) return true;
+      for(size_t i=0;i<chosen.size();++i)
+        if(vec_dot(c->xn,chosen[i].xn)>cos_tol) return false;
+      return true;
+    };
+    vector<int> picked_seq;
+    auto already = [&](int seq) {
+      for(size_t i=0;i<picked_seq.size();++i) if(picked_seq[i]==seq) return true;
+      return false;
+    };
+    auto not_exact_dup = [&](const MetaCandidate* c) {
+      for(size_t i=0;i<chosen.size();++i)
+        if(vec_dot(c->xn,chosen[i].xn)>1.0-1e-12) return false;
+      return true;
+    };
+    // Exploit prefix: take up to n_top highest-weight distinct vectors without
+    // cosine filtering, so dense outer-ladder perturbations are preserved.
+    int top_lim = n_top<capacity ? n_top : capacity;
+    for(size_t i=0;i<all.size() && (int)chosen.size()<top_lim;++i) {
+      if(not_exact_dup(all[i])) {
+        chosen.push_back(*all[i]);
+        picked_seq.push_back(all[i]->seq);
+      }
+    }
+    if(strat) {
+      vector<const MetaCandidate*> reps;
+      for(int s=0;s<4;++s) if(!pool[s].empty()) reps.push_back(&pool[s][0]);
+      sort(reps.begin(),reps.end(),by_weight);
+      for(size_t i=0;i<reps.size() && (int)chosen.size()<capacity;++i) {
+        if(!already(reps[i]->seq) && fits(reps[i])) {
+          chosen.push_back(*reps[i]);
+          picked_seq.push_back(reps[i]->seq);
+        }
+      }
+    }
+    for(size_t i=0;i<all.size() && (int)chosen.size()<capacity;++i) {
+      if(already(all[i]->seq)) continue;
+      if(fits(all[i])) {
+        chosen.push_back(*all[i]);
+        picked_seq.push_back(all[i]->seq);
+      }
+    }
   }
 };
 
@@ -352,7 +488,7 @@ bool try_nondeg_points (
   double mu = root(mu_min,mu_max,equ);
   double weight;
   bool result = try_stat_point_w(graph_info,solver_info,mu,x,y,weight);
-  rank.offer(mu,weight);
+  rank.offer(mu,weight,x,graph_info.g.n,META_OUTER);
   vector<EigenCluster>::reverse_iterator ri;
   // Stop once the multiplier can no longer be positive.  Stationarity is
   // hatA xhat + hatb = mu xhat, so the objective's gradient is 2 mu xhat and
@@ -376,14 +512,14 @@ bool try_nondeg_points (
       double fx;
       mu=minimum(mu_min,mu_max,equ,fx);
       if(try_stat_point_w(graph_info,solver_info,mu,x,y,weight)) result = true;
-      rank.offer(mu,weight);
+      rank.offer(mu,weight,x,graph_info.g.n,META_INTER);
       if(fx<0.0) {
         double m1 = root(mu_min,mu,equ), m2 = root(mu,mu_max,equ);
         if(try_stat_point_w(graph_info,solver_info,m1,x,y,weight)) result = true;
-        rank.offer(m1,weight);
+        rank.offer(m1,weight,x,graph_info.g.n,META_INTER);
 
         if(try_stat_point_w(graph_info,solver_info,m2,x,y,weight)) result = true;
-        rank.offer(m2,weight);
+        rank.offer(m2,weight,x,graph_info.g.n,META_INTER);
       }
     }
   }
@@ -440,7 +576,8 @@ void all_clusters(QualexInfo& solver_info, vector<EigenCluster>& out) {
 // scan stops at the clusters below lowest (-HUGE_VAL for the whole spectrum)
 bool try_eigendir_points (
   MaxCliqueInfo& graph_info, QualexInfo& solver_info, Equation& equ,
-  double* x, double* y, bool active_too, double lowest
+  double* x, double* y, bool active_too, double lowest,
+  MuRank* rank = nullptr
 ) {
   bool result = false;
   int& n = graph_info.g.n;
@@ -468,10 +605,18 @@ bool try_eigendir_points (
       for(int j=ri->first;j<ri->last;++j) {
         double* qj = solver_info.q+((size_t)j*n);
         for(i=0;i<n;++i) x[i] = (x1[i]+qj[i]*r2+graph_info.shift[i])*graph_info.sqrtw[i];
-        if(refine_clique_MIN(graph_info,x)) result = true;
+        if(rank!=nullptr) {
+          double weight;
+          if(refine_clique_MIN_w(graph_info,x,weight)) result = true;
+          rank->offer(mu,weight,x,n,META_EIGDIR);
+        } else if(refine_clique_MIN(graph_info,x)) result = true;
 
         for(i=0;i<n;++i) x[i] = (x1[i]-qj[i]*r2+graph_info.shift[i])*graph_info.sqrtw[i];
-        if(refine_clique_MIN(graph_info,x)) result = true;
+        if(rank!=nullptr) {
+          double weight;
+          if(refine_clique_MIN_w(graph_info,x,weight)) result = true;
+          rank->offer(mu,weight,x,n,META_EIGDIR);
+        } else if(refine_clique_MIN(graph_info,x)) result = true;
       }
     }
   }
@@ -660,7 +805,7 @@ bool try_outer_ladder (
     double mu = outer_mu(solver_info,lam_max,cnorm,r2);
     double weight;
     if(try_stat_point_w(graph_info,solver_info,mu,x,y,weight)) result = true;
-    rank.offer(mu,weight);
+    rank.offer(mu,weight,x,graph_info.g.n,META_OUTER);
   }
   return result;
 }
@@ -737,7 +882,7 @@ bool try_theorem8_points (
     last_mu = mu;
     double weight;
     if(try_stat_point_w(graph_info,solver_info,mu,x,y,weight)) result = true;
-    rank.offer(mu,weight);
+    rank.offer(mu,weight,x,graph_info.g.n,META_THM8);
   }
   return result;
 }
@@ -749,14 +894,46 @@ bool try_theorem8_points (
 // which ones they are.
 bool try_meta_points (
   MaxCliqueInfo& graph_info, QualexInfo& solver_info,
-  double* mus, size_t n_mus, int n_starts, double* x, double* y
+  double* mus, size_t n_mus, int n_full, int n_starts, bool by_nw,
+  double* x, double* y
 ) {
   bool result = false;
   for(size_t j=0;j<n_mus;++j) {
     stat_point(graph_info,solver_info,mus[j],x,y);
     double weight;
-    if(meta_refine_MIN(graph_info,x,weight,n_starts)) result = true;
+    int ns = (int)j<n_full ? 0 : n_starts;
+    if(meta_refine_MIN(graph_info,x,weight,ns,by_nw)) result = true;
   }
+  return result;
+}
+
+bool try_meta_candidates (
+  MaxCliqueInfo& graph_info, const vector<MetaCandidate>& chosen,
+  int n_full, int n_starts, bool by_nw
+) {
+  bool result = false;
+  int counts[4] = {0,0,0,0};
+  double max_cos = -1.0;
+  for(size_t j=0;j<chosen.size();++j) {
+    ++counts[chosen[j].source];
+    for(size_t k=0;k<j;++k) {
+      double d = vec_dot(chosen[j].xn,chosen[k].xn);
+      if(d>max_cos) max_cos = d;
+    }
+  }
+  double before = graph_info.lower_clique_bound;
+  for(size_t j=0;j<chosen.size();++j) {
+    vector<double> x = chosen[j].xn;
+    double weight;
+    int ns = (int)j<n_full ? 0 : n_starts;
+    if(meta_refine_MIN(graph_info,x.data(),weight,ns,by_nw)) result = true;
+  }
+  if(getenv("QMS_STATS")!=NULL)
+    fprintf(stderr,
+      "META chosen=%d full=%d starts=%d by=%s src=%d/%d/%d/%d maxcos=%.4f %g -> %g\n",
+      (int)chosen.size(), n_full, n_starts, by_nw ? "nw" : "x",
+      counts[0], counts[1], counts[2], counts[3], max_cos,
+      before, graph_info.lower_clique_bound);
   return result;
 }
 
@@ -824,7 +1001,7 @@ void check_theorem8_point (
 }
 
 bool qualex_ms(MaxCliqueInfo& graph_info, double* a, double target,
-               const DRTargets* dr) {
+               const DRTargets* dr, vector<double>* best_x) {
   QualexInfo solver_info;
   // experimental: read before init_projected_formulation() overwrites a
   double att_lo = 0.0, att_hi = 0.0;
@@ -849,13 +1026,29 @@ bool qualex_ms(MaxCliqueInfo& graph_info, double* a, double target,
   // ranked multipliers reach the Meta-NBIW stage (0 switches that stage off;
   // the default is 2, and 0 with a target, as in version 1.2), and
   // QMS_META_STARTS restricts Meta-NBIW to that percentage of the vertices.
+  // Experimental diversity/reallocation switches:
+  //   QMS_META_COS=<tau>   vector-based MuRank keeping signed cosine <= tau
+  //   QMS_META_TOP=<k>     first k slots taken purely by weight before cos_tol
+  //   QMS_META_EIGDIR      also offer try_eigendir_points() vectors to MuRank
+  //   QMS_META_STRAT       reserve one slot per non-empty source family first
+  //   QMS_META_FULL=<f>    first f candidates get full 100% Meta-NBIW, rest get QMS_META_STARTS
+  //   QMS_META_ORDER=nw    rank partial Meta-NBIW starts by neighborhood weight instead of x
   bool use_ladder = getenv("QMS_NO_LADDER")==NULL;
   bool use_thm8   = getenv("QMS_NO_THM8")==NULL;
   int  n_meta     = getenv("QMS_META_N")?atoi(getenv("QMS_META_N")):(targeted?0:2);
   int  start_pct  = getenv("QMS_META_STARTS")?atoi(getenv("QMS_META_STARTS")):0;
   int  n_starts   = start_pct>0 ? 1+(graph_info.g.n*start_pct)/100 : 0;
+  int  n_full     = getenv("QMS_META_FULL")?atoi(getenv("QMS_META_FULL")):0;
+  int  n_top      = getenv("QMS_META_TOP")?atoi(getenv("QMS_META_TOP")):0;
+  const char* meta_cos_env = getenv("QMS_META_COS");
+  double meta_cos = meta_cos_env ? atof(meta_cos_env) : 1.0;
+  bool meta_eigdir = getenv("QMS_META_EIGDIR")!=NULL;
+  bool meta_strat  = getenv("QMS_META_STRAT")!=NULL;
+  bool diverse = (meta_cos_env!=NULL && meta_cos<1.0) || meta_eigdir || meta_strat || n_top>0;
+  const char* meta_ord = getenv("QMS_META_ORDER");
+  bool by_nw = meta_ord!=NULL && strcmp(meta_ord,"nw")==0;
 
-  MuRank rank(n_meta,solver_info.lambda_tol);
+  MuRank rank(n_meta,solver_info.lambda_tol,diverse,meta_cos,meta_strat,n_top);
   bool result = false;
 
   if(targeted) {
@@ -875,7 +1068,8 @@ bool qualex_ms(MaxCliqueInfo& graph_info, double* a, double target,
       if(!solver_info.active_clusters.empty() &&
          try_nondeg_points(graph_info,solver_info,equ,x,y,rank,lowest))
         result = true;
-      result |= try_eigendir_points(graph_info,solver_info,equ,x,y,false,lowest);
+      result |= try_eigendir_points(graph_info,solver_info,equ,x,y,false,lowest,
+                                    meta_eigdir ? &rank : nullptr);
     }
   } else if(!solver_info.active_clusters.empty()) {
     if(use_ladder) {
@@ -899,7 +1093,8 @@ bool qualex_ms(MaxCliqueInfo& graph_info, double* a, double target,
   }
   if(!targeted)
     result |= try_eigendir_points(graph_info, solver_info, equ, x, y,
-                                  getenv("QMS_NO_EIGDIR")==NULL, -HUGE_VAL);
+                                  getenv("QMS_NO_EIGDIR")==NULL, -HUGE_VAL,
+                                  meta_eigdir ? &rank : nullptr);
 
   // experimental: Douglas-Rachford on the degenerate clusters, QMS_DR the number
   // of iterations (unset or 0 switches it off), QMS_DR_STARTS at most that many
@@ -918,11 +1113,24 @@ bool qualex_ms(MaxCliqueInfo& graph_info, double* a, double target,
                    dr!=nullptr && dr->surfaces_only))
     result = true;
 
-  // Finally spend Meta-NBIW on the multipliers the scans ranked highest.
-  if(!rank.mu.empty() &&
-     try_meta_points(graph_info,solver_info,&rank.mu[0],rank.mu.size(),
-                     n_starts,x,y))
-    result = true;
+  // Finally spend Meta-NBIW on the candidates the scans ranked highest.
+  if(best_x!=nullptr) best_x->clear();
+  if(diverse) {
+    vector<MetaCandidate> chosen;
+    rank.select(chosen);
+    if(best_x!=nullptr && !chosen.empty()) *best_x = chosen[0].xn;
+    if(!chosen.empty() &&
+       try_meta_candidates(graph_info,chosen,n_full,n_starts,by_nw))
+      result = true;
+  } else if(!rank.mu.empty()) {
+    if(best_x!=nullptr) {
+      stat_point(graph_info,solver_info,rank.mu[0],x,y);
+      best_x->assign(x,x+graph_info.g.n);
+    }
+    if(try_meta_points(graph_info,solver_info,&rank.mu[0],rank.mu.size(),
+                       n_full,n_starts,by_nw,x,y))
+      result = true;
+  }
 
   delete[] y;
   delete[] x;

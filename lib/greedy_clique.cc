@@ -104,7 +104,8 @@ bool meta_greedy_clique(MaxCliqueInfo& graph_info) {
 // the starts to the n_starts vertices it rates highest buys the same coverage
 // of the plausible cliques far more cheaply; n_starts<=0 means all of them.
 bool meta_refine_MIN (
-  MaxCliqueInfo& graph_info, double* x, double& best_weight, int n_starts
+  MaxCliqueInfo& graph_info, double* x, double& best_weight, int n_starts,
+  bool by_nw
 ) {
   int& n = graph_info.g.n;
   double* neigh_weights = new double[n];
@@ -118,8 +119,9 @@ bool meta_refine_MIN (
   vector<int> starts(n);
   for(int i=0;i<n;++i) starts[i] = i;
   if(n_starts>0 && n_starts<n) {
+    double* key = by_nw ? neigh_weights : x;
     partial_sort(starts.begin(),starts.begin()+n_starts,starts.end(),
-                 greater_double(x));
+                 greater_double(key));
     starts.resize(n_starts);
   }
 

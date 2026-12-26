@@ -134,12 +134,25 @@ int main(int argc,char** argv) {
       const char* anchor = getenv("QMS_ANCHOR");
       const char* perturb = getenv("QMS_PERTURB");
       const char* ice = getenv("QMS_ICE");
-      bool warm = (anchor!=NULL || perturb!=NULL || ice!=NULL) &&
-        getenv("QMS_ANCHOR_WARM")!=NULL;
-      int anchored_passes = anchor==NULL ? 1 :
-        (getenv("QMS_ANCHOR_PASSES")?atoi(getenv("QMS_ANCHOR_PASSES")):1);
-      if(anchored_passes<1) anchored_passes = 1;
-      int n_passes = anchored_passes+(warm?1:0);
+      const char* defect = getenv("QMS_DEFECT");
+      bool defect_vv = getenv("QMS_DEFECT_VV")!=NULL;
+      bool defect_accum = getenv("QMS_DEFECT_ACCUM")!=NULL;
+      bool warm = (defect!=NULL) ||
+        ((anchor!=NULL || perturb!=NULL || ice!=NULL) &&
+         getenv("QMS_ANCHOR_WARM")!=NULL);
+      int extra_passes = 1;
+      if(anchor!=NULL && getenv("QMS_ANCHOR_PASSES")!=NULL)
+        extra_passes = atoi(getenv("QMS_ANCHOR_PASSES"));
+      if(defect!=NULL && getenv("QMS_DEFECT_PASSES")!=NULL) {
+        int dp = atoi(getenv("QMS_DEFECT_PASSES"));
+        if(dp>extra_passes) extra_passes = dp;
+      }
+      if(extra_passes<1) extra_passes = 1;
+      int n_passes = extra_passes+(warm?1:0);
+
+      vector<double> best_x;
+      vector<double> defect_acc;
+      if(defect!=NULL && defect_accum) defect_acc.assign((size_t)n*n,0.0);
 
       for(int pass=0;pass<n_passes;++pass) {
         build_wrapper(g,info,a);
@@ -153,21 +166,50 @@ int main(int argc,char** argv) {
             getenv("QMS_SEED")?strtoull(getenv("QMS_SEED"),NULL,10):1ULL);
         }
 
+        // experimental: stationary-point defect penalty from previous pass
+        if(defect!=NULL && modify && !defect_vv && !best_x.empty()) {
+          if(defect_accum) {
+            defect_wrapper(g,info,defect_acc.data(),best_x,atof(defect),false);
+            for(size_t e=0;e<(size_t)n*n;++e) a[e] += defect_acc[e];
+          } else {
+            defect_wrapper(g,info,a,best_x,atof(defect),false);
+          }
+        }
+
         bool anchored = false;
         if(anchor!=NULL && modify) {
           anchored = anchor_wrapper(g,info,a,atof(anchor));
           if(!anchored && pass>0) break;
+        }
+        if(defect!=NULL && modify && defect_vv && !best_x.empty()) {
+          if(defect_accum) {
+            defect_wrapper(g,info,defect_acc.data(),best_x,atof(defect),true);
+            // keep Q x V exact by only adding outside-outside accumulated terms
+            bool_vector in_q(n);
+            for(list<int>::iterator ci=info.clique.begin();ci!=info.clique.end();++ci)
+              in_q.put(*ci);
+            for(int ii=0;ii<n;++ii) {
+              if(in_q.at(ii)) continue;
+              for(int jj=0;jj<ii;++jj) {
+                if(in_q.at(jj) || g.mates[ii].at(jj)) continue;
+                a[ii*n+jj] += defect_acc[ii*n+jj];
+                a[jj*n+ii] = a[ii*n+jj];
+              }
+            }
+          } else {
+            defect_wrapper(g,info,a,best_x,atof(defect),true);
+          }
         }
         // experimental: one step of lambda_max minimization, after the
         // anchoring when there is one, on the plain wrapper otherwise
         if(ice!=NULL && modify && (anchored || anchor==NULL))
           ice_step(g,info,a,anchor!=NULL ? atof(anchor) : 1.0,ice,anchored);
         double start = info.lower_clique_bound;
-        qualex_ms(info,a,target);
+        qualex_ms(info,a,target,nullptr,defect!=NULL ? &best_x : nullptr);
         if(getenv("QMS_STATS")!=NULL)
           fprintf(stderr,"PASS %d anchored=%d %g -> %g\n",
                   pass, (int)anchored, start, info.lower_clique_bound);
-        if(anchored && !(info.lower_clique_bound>start)) break;
+        if(anchored && !defect_accum && !(info.lower_clique_bound>start)) break;
       }
 
       delete[] a;

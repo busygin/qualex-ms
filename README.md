@@ -142,7 +142,40 @@ QMS_ANCHOR_PASSES=<k>
 QMS_ANCHOR_SHUFFLE=<s>
                      control: deal the anchoring corrections out to the
                      outside vertices in a random order, so that Theorem 8 is
-                     no longer met
+                     no longer met (at custom QMS_ANCHOR_LEVEL, shuffles the
+                     relative entries t_i to preserve proper wrapper bounds)
+QMS_ANCHOR_LEVEL=<mode>
+                     experimental: choose the Theorem 8 anchoring level
+                     gamma = W(Q) - C > 0 in anchor_wrapper() (default "max":
+                     gamma = max miss_i, C = min C_i, keeping h_ij <= 0).
+                     "nn" (or "min") sets gamma = min miss_i, giving a 100%
+                     nonnegative proper wrapper (0 <= h_ij < z_i z_j, mu* >= 0)
+                     gauge-equivalent to scaling up V x V non-edge penalties
+                     relative to Q x V; "nn<f>" scales that gamma by f (e.g.
+                     nn0.5, nn2); "harm" uses the weight-weighted harmonic mean
+                     of miss_i (min ||H - H_0||_F); "p<K>" uses the K-th
+                     percentile of miss_i.  Off (default "max") unless set
+QMS_ANCHOR_VV=<alpha>
+                     experimental: after anchor_wrapper(), add the Schur-
+                     complement negative correction -(alpha/W(Q)) * max(0,
+                     (B B^T)_ij) on non-edges outside Q (B the V x Q anchor
+                     block), keeping Theorem 8 exact.  Off by default
+QMS_DEFECT=<eta>     experimental: stationary-point defect penalty (Strategy
+                     3): run Pass 0 on the standard wrapper, take its top-
+                     ranked stationary point x, set q_i = max(0, x_i)/w_i
+                     normalized to max q_i = 1, and lower non-edges on Pass 1+
+                     by -eta * q_i * q_j * z_i * z_j (zero extra eigendecomps).
+                     Off by default
+QMS_DEFECT_VV        when combined with QMS_ANCHOR, apply QMS_DEFECT after
+                     anchoring on outside-outside non-edges only, preserving
+                     exact Theorem 8 (otherwise applied before re-anchoring)
+QMS_DEFECT_PASSES=<k>
+                     number of defect-penalized passes after Pass 0 (default 1)
+QMS_DEFECT_ACCUM     accumulate defect penalties across passes (cutting-plane
+                     loop) instead of rebuilding from the last pass alone
+QMS_DEFECT_SHUFFLE=<s>
+                     control: shuffle the relative defect penalties across
+                     eligible non-edges in a random order
 QMS_ICE=lovasz|spread
                      experimental: one line-searched step of lambda_max
                      minimization, after the anchoring if QMS_ANCHOR is set --
@@ -163,6 +196,26 @@ QMS_META_N=<k>       hand the k best scoring multipliers to Meta-NBIW
                      only a small part of the gain -- see benchmarks.md)
 QMS_META_STARTS=<p>  restrict Meta-NBIW to the p percent of vertices the
                      stationary point rates highest (default 0, meaning all)
+QMS_META_FULL=<f>    run full (100% start) Meta-NBIW on the first f selected
+                     candidates and QMS_META_STARTS percent on the rest
+                     (default 0)
+QMS_META_COS=<tau>   experimental: switch MuRank to a per-source pool of
+                     L2-normalized appealing vectors and require signed
+                     pairwise cosine <= tau among selected candidates (default
+                     1.0, off; see MuRank in lib/qualex.cc)
+QMS_META_TOP=<k>     experimental: exploit-then-explore selection -- take the
+                     first k candidates purely by NBIW weight (rejecting only
+                     exact vector duplicates) before applying QMS_META_COS to
+                     the remaining QMS_META_N - k slots (default 0)
+QMS_META_EIGDIR      experimental: offer try_eigendir_points() vectors to
+                     MuRank as well, unlocking Meta-NBIW on regular and
+                     highly degenerate graphs where active_clusters is empty
+                     or weak (off by default)
+QMS_META_STRAT       experimental: reserve one slot per non-empty candidate
+                     source family (outer, interior, Theorem 8, eigdir) before
+                     filling remaining diverse slots by weight (off by default)
+QMS_META_ORDER=nw    experimental: rank partial Meta-NBIW starting vertices by
+                     neighborhood weight instead of x (default: x)
 QMS_NO_LADDER        use only the single Proposition 7 radius, as before
 QMS_NO_THM8          drop the multipliers predicted by Theorem 8
 QMS_DR=<iters>       experimental: drive the corners of each degenerate
