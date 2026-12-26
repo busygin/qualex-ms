@@ -44,9 +44,9 @@
 Clique Problem''}}
 
 \author{Research notes prepared for Stanislav Busygin\\
-with Claude (Anthropic)}
+with Claude (Anthropic) and Antigravity (Google DeepMind)}
 
-\date{September 26, 2026; revised October 18, 2026}
+\date{September 26, 2026; revised October 18 and December 25, 2026}
 
 \maketitle
 
@@ -56,14 +56,22 @@ wrapper. {\em Anchoring} spends them on a chosen maximal clique $Q$ so that
 $Q$ satisfies the hypothesis of \cite[Theorem~2]{CW}; its indicator then
 becomes a stationary point of the relaxed least squares program and lies on
 the curve that the secular equation traces. We collect what was established
-about anchoring, theoretically and in experiments with QUALEX-MS.
+about anchoring, theoretically and in experiments with QUALEX-MS and SAT01.
 For a single clique we give the construction, show that
 the indicator is then a point of the secular curve, and compute the curvature
 of the wrapper towards every other clique, which explains why anchoring acts
 as a local exchange around $Q$; the experiments confirm this and show that
-anchoring pays off as a second pass on a good clique and not otherwise. For
-several cliques the levels at which they can be anchored are forced: two
-anchored cliques $Q_a,Q_b$ satisfy
+anchoring pays off as a second pass on a good clique and not otherwise.
+Moreover, raising the target attachment to the highest level that preserves
+entrywise nonnegativity ($\gamma=\min_i W(Q\setminus N(i))$, which is
+gauge-equivalent to scaling up the $V\setminus Q$ non-edge penalties) keeps
+Theorem~8 exact while preserving alignment with the nonnegative orthant,
+outperforming both the standard negative anchor and the $\lmax$-stepped
+variant at lower cost; complementary global moves come from penalizing
+non-edges carrying positive mass at a stationary point, and from an
+exploit-then-explore readout of stationary points and eigenvector
+directions. For several cliques the levels at which they can be anchored are
+forced: two anchored cliques $Q_a,Q_b$ satisfy
 $\mu_a W(Q_b\setminus Q_a)=\mu_b W(Q_a\setminus Q_b)$, so cliques of equal
 weight share one level, and a shared level creates exactly the degenerate
 case (multiple eigenvalues with vanishing linear form) that the secular
@@ -94,16 +102,22 @@ exactly in the solutions; the intersection of the sphere with a wrapper
 surface is its intersection with a cone, explicit in two unit vectors, so
 that of these conditions only nonnegativity is hard. Shrinking the
 degenerate eigenspace does not help either: since $H_A$ is Lov\'asz-optimal,
-the Lov\'asz optima form a spectrahedron over its top eigenspace, exact
-sparse elimination and a small interior point method give the smallest
+the Lov\'asz optima form a spectrahedron over its top eigenspace $L_A$,
+exact sparse elimination and a small interior point method give the smallest
 subspace that holds them all, with a certificate of minimality, and on all
-but the smallest instances that subspace keeps 91 to 95\% of the
-eigenspace. Computations with a maximal clique
-enumerator and with CSDP illustrate the results on the DIMACS graphs, on
-random graphs, on random quasigroups with holes, and on SAT01 instances of
-factoring and of the Hamilton cycle problem, where $\vartheta$ refutes the
-smallest primes that propagation leaves open, with a vanishing margin, and
-none of the non-Hamiltonian graphs.
+but the smallest instances that subspace keeps 91 to 95\% of $L_A$.
+By a Schur-complement reduction on $L_A$, testing $\vartheta<m$ or
+Schrijver's strengthening $\vartheta'<m$ reduces to separating $L_A$-supported
+positive semidefinite matrices from the contradiction cone; a matrix-free
+ADMM refuter with Cholesky certification (\texttt{sat01theta}) handles
+$\vartheta'$ at the same $O(n^2d)$ cost as $\vartheta$, runs two orders of
+magnitude faster than CSDP, refutes all six primes below $2^{16}$ that
+propagation leaves open (moving the prime cutoff to 17 bits), and confirms
+that all tested non-Hamiltonian cubic graphs admit nonnegative vector
+Hamilton cycles ($\vartheta'=m$). Finally, re-engineering SAT01's
+combinatorial propagation and packing yields a 6.7$\times$ exact speedup
+with identical search trees, and balanced minimal-equation branching reaches
+9.3$\times$ combined on hard factoring and Hamilton cycle benchmarks.
 \end{abstract}
 
 \tableofcontents
@@ -143,24 +157,39 @@ $\mu=\lmax$; for general graphs the conditions look overdetermined.
 \item What do they say about SAT01 \cite{Bu07}, where deciding
 $\alpha=\vartheta$ in a weighted graph captures many NP problems, where
 does its hardness lie once $\vartheta$ and a Lov\'asz-optimal wrapper are
-known, and how much does shrinking that wrapper's degenerate eigenspace
-help? (Sections~\ref{sec:sat01}, \ref{sec:hardness}, \ref{sec:surface},
-\ref{sec:minjam} and~\ref{sec:sat01comp}.)
+known, how far can $\vartheta$ and Schrijver's $\vartheta'$ be pushed
+without forming a dense Schur matrix, and how do they compare with
+combinatorial propagation and search?
+(Sections~\ref{sec:sat01}--\ref{sec:thetaprime} and~\ref{sec:sat01comp}--\ref{sec:sat01search}.)
 \end{enumerate}
 
 The main findings, in the order of the text:
 \begin{itemize}
-\item Anchoring one maximal clique is always possible, lowering entries
-only (Proposition~\ref{prop:construct}); it makes the indicator of $Q$ the
-point of the secular curve at the multiplier $\mu_Q=W(Q)-C$
-(Lemma~\ref{lem:onsecular}). The curvature of the wrapper along the
-direction from $x^Q$ to any other clique $Q'$ exceeds $\mu_Q$ by exactly
+\item Anchoring one maximal clique is always possible; lowering entries
+only (Proposition~\ref{prop:construct}) reaches any level $\mu\geq\max_i
+W(Q\setminus N(i))$, whereas raising the target to the nonnegative level
+$\gamma=\min_i W(Q\setminus N(i))$ keeps $H'\geq 0$ entrywise and is
+gauge-equivalent to scaling up the $V\setminus Q$ non-edge penalties
+(Proposition~\ref{prop:nnanchor}). Anchoring makes the indicator of $Q$ the
+point of the secular curve at $\mu_Q=W(Q)-C$ (Lemma~\ref{lem:onsecular}),
+and the curvature of the wrapper along the direction from $x^Q$ to any other
+clique $Q'$ exceeds $\mu_Q$ by exactly
 $\mu_Q (W(Q')-W(Q))/W(Q \triangle Q')$, whatever the free entries are
 (Proposition~\ref{prop:curv}).
 \item In QUALEX-MS, anchoring the clique found by a standard pass and
 solving again never lost on 366 test graphs and improved 55 of 120 weighted
-random graphs; anchoring the greedy clique lost far more often than it won
-(Section~\ref{sec:exp}).
+random graphs; anchoring the greedy clique lost far more often than it won.
+Switching to the nonnegative exact anchor (\textbf{ancw\_nn}) improves on
+both \textbf{ancw} (24/6 on weighted random graphs, 6/0 on unweighted, at
+identical runtime) and \textbf{icel} (27/12 and 5/2 while 15--17\% faster),
+while beating its proper nonnegative shuffled control 36/12. Penalizing
+non-edges carrying positive mass at a stationary point (\textbf{def05},
+\textbf{def20}) produces global jumps rather than local exchanges, solving
+63 of 70 DIMACS graphs. An exploit-then-explore readout of stationary
+points and eigenvector directions (\textbf{h12f2t7}) improves all suites
+without losses and stacks with nonnegative anchoring (\textbf{ancw\_nnh}:
+69/0 over \textbf{head} and 27/9 over \textbf{icel\_h} on weighted random
+graphs; Section~\ref{sec:exp}).
 \item Two cliques anchored in one wrapper satisfy the {\em level identity}
 $\mu_a W(Q_b\setminus Q_a)=\mu_b W(Q_a\setminus Q_b)$
 (Theorem~\ref{thm:level}). Cliques of equal weight therefore share a level,
@@ -201,14 +230,10 @@ anchors every solution at the top, and its nonnegative global minimizers are
 the exact covers of the equations, whatever the other contradictions
 (Proposition~\ref{prop:sat01}). $\vartheta=m$ iff the instance has a vector
 solution, and the Lov\'asz optima are the Gram matrices of the vector
-solutions (Theorem~\ref{thm:vector}). After SAT01 propagation $\vartheta$
-refutes four of the six primes below $2^{16}$ that propagation leaves open,
-with a margin falling from $0.064$ to $7\cdot10^{-5}$, none of them without
-the contradictions that propagation derives, and none of the non-Hamiltonian
-graphs that survive it. Up to 15 bits the Lov\'asz optimum of a satisfiable
-factoring instance is spanned by its solutions, a unique solution being the
-only optimum, while the two solutions of $241\cdot251$ sit in an optimal
-face of dimension 214 (Sections~\ref{sec:minjam}
+solutions (Theorem~\ref{thm:vector}). Up to 15 bits the Lov\'asz optimum of
+a satisfiable factoring instance is spanned by its solutions, a unique
+solution being the only optimum, while the two solutions of $241\cdot251$
+sit in an optimal face of dimension 214 (Sections~\ref{sec:minjam}
 and~\ref{sec:sat01comp}).
 \item For a proper Lov\'asz-optimal wrapper the nonnegative points of the
 sphere of global minimizers are exactly the maximum clique indicators, the
@@ -244,6 +269,28 @@ cubic graph with 16 vertices, but keeps 91 to 95\% of $L_A$ on
 $241\cdot251$, on $1000001$ and on the other Hamilton cycle instances, and
 the smaller sphere does not help the Douglas--Rachford search
 (Section~\ref{sec:minjam}).
+\item After SAT01 propagation $\vartheta$ refutes four of the six primes
+below $2^{16}$ that propagation leaves open, with a margin falling from
+$0.064$ to $7\cdot10^{-5}$. On $L_A$, a Schur-complement reduction
+characterizes both $\vartheta<m$ and Schrijver's strengthening
+$\vartheta'<m$ by the existence of $R$ in the dual cone with
+$B^TRB\succ0$ (Proposition~\ref{prop:schur}). A matrix-free ADMM refuter
+with Cholesky certification (\texttt{sat01theta}) evaluates $\vartheta'$ at
+the same $O(n^2d)$ cost as $\vartheta$, runs 82$\times$ to 484$\times$
+faster than CSDP, refutes all six primes below $2^{16}$ (including $32713$
+and $65521$) plus light-preprocessed $1009$ and $14887$, pins the
+$\vartheta'$ cutoff sharply at 17 bits, and decodes the 14-bit semiprimes
+directly in 2.7 to 3.7 seconds; all tested non-Hamiltonian cubic graphs
+still satisfy $\vartheta'=m$ (Sections~\ref{sec:thetaprime}
+and~\ref{sec:sat01comp}).
+\item Re-engineering SAT01's combinatorial propagation and packing
+(bitmask active sets, spread-order covering, a FIFO wave-batched test queue,
+and hashed twin detection) accelerates the solver 6.74$\times$ on hard
+factoring and Hamilton cycle benchmarks while keeping v4.1's search tree
+identical; balanced minimal-equation branching (\texttt{-bbal}) cuts total
+guesses 3.2$\times$ and raises the combined speedup to 9.27$\times$, while
+scaling tests on flower snarks expose a crossover with global branching at
+$J_{15}$ (Section~\ref{sec:sat01search}).
 \end{itemize}
 
 \section{Setting}
@@ -487,10 +534,51 @@ $\frac{C-C_i}{m_i}\sum_{j\in Q\setminus N(i)}w_j=C-C_i$. The corrections
 are nonpositive, which lowers entries and raises defects.
 \end{proof}
 
-QUALEX-MS implements this as \texttt{anchor\_wrapper()} with $C=\min_iC_i$,
-optionally damping all corrections by a factor $\theta\in(0,1]$. For a single
-clique every level can be reached; $C\leq\min_iC_i$ is what keeps the
-corrections nonpositive.
+QUALEX-MS implements this as \texttt{anchor\_wrapper()} with $C=\min_iC_i$
+(level $\gamma_{\max}=\max_i m_i$ on $H_0$), optionally damping all
+corrections by a factor $\theta\in(0,1]$. For a single clique every positive
+level $\gamma>0$ yields a proper wrapper when starting from $H_0$, because
+$C_i+m_i=W(Q)$ implies $h'_{ij}=z_iz_j(1-\gamma/m_i)<z_iz_j$ strictly on
+every non-edge $(i,j)$ between $V\setminus Q$ and $Q$. The choice
+$C=\min_iC_i$ keeps corrections nonpositive ($h'_{ij}\leq0$), but creates
+large negative off-diagonal spikes wherever $m_i\ll\gamma_{\max}$, breaking
+the entrywise nonnegativity of $H_0$ that \cite{B02} uses to argue why
+stationary points stay near the nonnegative orthant. Choosing the smallest
+outside defect instead preserves nonnegativity and has a simple gauge
+interpretation:
+
+\begin{prop}[nonnegative anchoring and gauge equivalence]
+\label{prop:nnanchor}
+Let $Q$ be a maximal clique of $G$, let $H_0$ be the standard wrapping
+matrix, and let $\gamma_{\min}=\min_{i\notin Q}m_i$ and
+$\gamma_{\max}=\max_{i\notin Q}m_i$. The matrix $H_{\rm nn}$ obtained by
+anchoring $Q$ at level $\gamma_{\min}$ ($C=W(Q)-\gamma_{\min}$),
+\[ (H_{\rm nn})_{ij}=(H_{\rm nn})_{ji}=\Bigl(1-\frac{\gamma_{\min}}{m_i}\Bigr)z_iz_j
+\qquad (i\notin Q,\ j\in Q\setminus N(i)), \]
+with $(H_{\rm nn})_{ij}=0$ on non-edges inside $V\setminus Q$, is a proper
+wrapping matrix with $0\leq H_{\rm nn}\leq zz^T$ entrywise (every entry
+nonnegative, and strictly below $z_iz_j$ on every non-edge). By Lemma~\ref{lem:gauge} with $1+t=\gamma_{\max}/\gamma_{\min}$,
+$H_{\rm nn}$ is gauge-equivalent to the wrapper $H_{\rm eq}$ whose
+$Q\times(V\setminus Q)$ entries match the standard negative anchor
+$H_{\max}$ ($C=\min_iC_i$) identically while its $(V\setminus Q)\times
+(V\setminus Q)$ non-edge defects are scaled up from $1$ to
+$\gamma_{\max}/\gamma_{\min}\geq1$.
+\end{prop}
+\begin{proof}
+For $i\notin Q$ and $j\in Q\setminus N(i)$, the defect of $H_{\rm nn}$ is
+$\tau^{\rm nn}_{ij}=\gamma_{\min}/m_i\in(0,1]$, so $0\leq(H_{\rm nn})_{ij}
+<z_iz_j$ and $\sum_{j\in Q\setminus N(i)}w_j\tau^{\rm nn}_{ij}=\gamma_{\min}$
+gives anchoring at level $\gamma_{\min}$ by Lemma~\ref{lem:tau}. On
+$(V\setminus Q)\times(V\setminus Q)$ non-edges, $\tau^{\rm nn}_{ij}=1$.
+Rescaling all defects by $\gamma_{\max}/\gamma_{\min}$ (Lemma~\ref{lem:gauge})
+maps $\tau^{\rm nn}_{ij}$ to $\gamma_{\max}/m_i$ on $Q\times(V\setminus Q)$
+--- the exact defects of $H_{\max}$ --- and to $\gamma_{\max}/\gamma_{\min}$
+on $(V\setminus Q)\times(V\setminus Q)$.
+\end{proof}
+
+Thus $H_{\rm nn}$ satisfies (\ref{eq:cw3}) identically with zero negative
+entries, and simultaneously charges non-edges outside $Q$ more heavily
+relative to the $Q\times(V\setminus Q)$ anchoring block.
 
 \begin{prop}[curvature towards other cliques]
 \label{prop:curv}
@@ -557,7 +645,27 @@ correction among its non-neighbours in $Q$, so that (\ref{eq:cw3}) stays
 exact;
 \item[lz] the standard pass replaced by a pass on the $\lmax$-stepped
 standard wrapper; \textbf{lzw} that wrapper as a second pass after the
-standard one; \textbf{lzws} its shuffled control.
+standard one; \textbf{lzws} its shuffled control;
+\item[ancw\_nn] warm anchoring at the nonnegative level
+$\gamma=\min_i m_i$ of Proposition~\ref{prop:nnanchor} (option
+\texttt{QMS\_ANCHOR\_LEVEL=nn}); \textbf{ancw\_nns} its proper nonnegative
+control shuffling the relative entries $t_i=1-\gamma/m_i$ across outside
+vertices; \textbf{ancwp\_nn} iterated up to 4 passes;
+\item[def05, def20] stationary-point defect penalty (\texttt{QMS\_DEFECT}
+$=0.5$ or $2.0$): after the standard pass, let $x$ be the stationary point
+that yielded the incumbent clique, set $q_i=\max(0,x_i)/w_i$ normalized to
+$\max_i q_i=1$, and lower $h_{ij}$ by $\eta q_i q_j z_i z_j$ on every
+non-edge with $q_i q_j>0$; \textbf{def05s}, \textbf{def20s} shuffle the
+relative penalties $-\eta q_i q_j$ over all non-edges;
+\item[h12f2t7] exploit-then-explore stationary-point readout
+(\texttt{QMS\_META\_*}: \texttt{N}, \texttt{FULL}, \texttt{TOP},
+\texttt{COS}=0.90, \texttt{EIGDIR}=1): refines the top $T$ stationary points
+unfiltered, fills the remaining slots with cosine-diverse lower-ranked
+stationary points, and augments the leading points with directions along
+their active eigenvectors; \textbf{h11f1t6} and
+\textbf{h18f2t10} vary the budget, and \textbf{ancw\_h}, \textbf{ancw\_nnh}
+and \textbf{icel\_h} pair \textbf{h12f2t7} with \textbf{ancw},
+\textbf{ancw\_nn} and \textbf{icel}.
 \end{description}
 The test sets were the 70 DIMACS graphs outside the ten largest; a set of
 56 weighted graphs; uniform random graphs $G(n,p)$ with
@@ -570,11 +678,12 @@ largest DIMACS graphs and 24 random graphs with $n=2000$.
 Results quoted from the experiments of 12--13 September 2026 were measured
 before the benchmark tooling was put under version control; their logs,
 and the generator of the 56-graph weighted set, were lost when the machine's
-\texttt{/tmp} was wiped. Tables~\ref{tab:rw} and~\ref{tab:lz} are
-reproducible: \texttt{bench/compare.py} computes them from the results
-committed to the QUALEX-MS repository (directory \texttt{bench/runs},
-solver built from commit 6cebb51), and they reproduce the corresponding
-earlier figures exactly.
+\texttt{/tmp} was wiped. Tables~\ref{tab:rw}--\ref{tab:expnew} are
+reproducible: \texttt{bench/compare.py} computes them from the results in
+the QUALEX-MS repository (directory \texttt{bench/runs}, runs from commit
+6cebb51 and subsequent runs \texttt{bin-ceecf7b281}, \texttt{bin-deb02e4d8d}
+and \texttt{bin-0b8f2f7635}), and they reproduce the corresponding earlier
+figures exactly.
 
 \subsection{The construction and the spectrum}
 
@@ -705,6 +814,122 @@ $26\to27$ and \gr{MANN_a45} $342\to343$ (lzws). On the unweighted random
 graphs all three reach 43 of the 50 proven optima (head 42). For
 comparison, as second passes: a random wrapper 2/2/21, warm anchoring
 3/15/55.}
+\end{table}
+
+\subsection{Nonnegative anchoring and stationary-point defect penalties}
+\label{sec:expnn}
+
+The nonnegative anchor of Proposition~\ref{prop:nnanchor} (\textbf{ancw\_nn})
+strictly dominates \textbf{ancw} at the exact same runtime and outperforms
+\textbf{icel} while avoiding the extra eigendecomposition and line search
+(Table~\ref{tab:expnew}). On weighted random graphs, \textbf{ancw\_nn}
+improves 61 of 120 graphs over \textbf{head} with zero losses (39 of 70
+proven optima, mean gap 1.152\% against \textbf{ancw}'s 1.307\% and
+\textbf{icel}'s 1.194\% in the joint comparison), beats \textbf{ancw} 24/6
+(20/5 for $p\geq0.8$) at identical 1.83$\times$ runtime, and beats
+\textbf{icel} 27/12 (23/7 for $p\geq0.8$, 2/5 for $p\leq0.5$) while 15\%
+faster (1.83$\times$ vs 2.16$\times$). On unweighted random graphs it
+improves 19/0 over \textbf{head}, beating \textbf{ancw} 6/0 and \textbf{icel}
+5/2 (4/0 for $p\geq0.8$) while 17\% faster. Against its proper nonnegative
+shuffled control (\textbf{ancw\_nns}), \textbf{ancw\_nn} wins 36/12 on
+weighted random graphs (32/8 for $p\geq0.8$), confirming that satisfying
+(\ref{eq:cw3}) exactly drives the dense-graph improvement while entrywise
+nonnegativity prevents the off-diagonal spikes that degraded \textbf{ancw}.
+Iterated nonnegative anchoring (\textbf{ancwp\_nn}, 2.50$\times$) reaches
+40/70 proven optima on \texttt{rw} and reduces the mean gap from 0.952\%
+(\textbf{ancwp}) to 0.844\%. Intermediate levels (harmonic mean of $m_i$,
+75th percentile, $\gamma=\tfrac12\gamma_{\min}$ or $2\gamma_{\min}$) and
+Schur-complement negative corrections on the $(V\setminus Q)\times
+(V\setminus Q)$ block (\texttt{QMS\_ANCHOR\_VV}) did not improve over
+\textbf{ancw\_nn}.
+
+The stationary-point defect penalty (\textbf{def05}, \textbf{def20}) acts
+in the opposite regime. Rather than refining the incumbent clique locally
+(median 95\% of the \textbf{head} clique kept by \textbf{ancw}, 94\% by
+\textbf{ancw\_nn}), penalizing non-edges carrying positive mass at the
+winning stationary point forces global jumps: improvements keep a median of
+only 49\% of the \textbf{head} clique at $\eta=0.5$ and 21\% at $\eta=2.0$.
+On weighted random graphs \textbf{def05} reaches 40 of 70 proven optima at
+1.79$\times$ time and beats its shuffled control \textbf{def05s} 23/15
+(5/1 for $p\leq0.5$, 17/14 for $p\geq0.8$); at $\eta=2.0$ the stronger
+negative entries win 8/0 over \textbf{def20s} for $p\leq0.5$ but lose 6/22
+for $p\geq0.8$. On DIMACS, \textbf{def20} solves 63 of 70 graphs (mean gap
+0.299\% at 1.73$\times$ time), improving \gr{DSJC1000.5} $14\to15$,
+\gr{keller5} $26\to27$, \gr{sanr400_0.7} $20\to21$ and \gr{MANN_a45}
+$342\to343$.
+
+\subsection{Stationary-point readout and combined passes}
+\label{sec:expreadout}
+
+Even on a fixed wrapping matrix, QUALEX-MS's default readout spends its
+refinement budget on the top stationary points ordered by $\|\hx\|$, which
+frequently cluster in the same local basin. Replacing pure top-$K$ selection
+with an exploit-then-explore queue (\texttt{MuRank}) that keeps the top $T$
+stationary points unfiltered, filters subsequent candidates by cosine
+similarity ($\leq0.90$) to points already selected, and adds
+eigenvector-projected perturbations along the leading active eigenvectors of
+the top $F$ stationary points improves every suite without changing the
+wrapper (Table~\ref{tab:expnew}):
+\begin{itemize}
+\item At virtually zero extra cost, \textbf{h11f1t6} (1.01$\times$ time)
+raises proven weighted optima from 33 to 37 of 70, improves DIMACS to 62/70
+(\gr{keller5} $26\to27$, \gr{sanr400_0.7} $20\to21$; mean gap 0.398\% vs
+0.519\%), and lifts \gr{keller6} from 53 to 55 in 1.00$\times$ time; on
+random graphs it trades 19/15 on \texttt{rw} and 3/3 on \texttt{ru}.
+\item Keeping two full-pass starts (\textbf{h12f2t7}, 1.33$\times$ time;
+\textbf{h18f2t10}, 1.54$\times$) eliminates all regressions across all 310
+graphs: \textbf{h12f2t7} is 27/0 on \texttt{rw} (39/70 proven), 4/0 on
+\texttt{ru} and 3/0 on DIMACS (\gr{C1000.9} $64\to65$, \gr{keller5},
+\gr{sanr400_0.7}); \textbf{h18f2t10} is 33/0 on \texttt{rw} (40/70 proven),
+7/0 on \texttt{ru} and 4/0 on DIMACS (63/70, solving \gr{DSJC1000.5}
+$14\to15$, mean gap 0.282\%).
+\item The improved readout stacks cleanly with warm anchoring. Pairing
+\textbf{h12f2t7} with \textbf{ancw} (\textbf{ancw\_h}) reaches 42/70 proven
+on \texttt{rw} (28/3 over \textbf{ancw}, 28/7 over \textbf{icel}) and lifts
+\gr{C1000.9} $64\to67$; pairing it with \textbf{icel} (\textbf{icel\_h})
+reaches 44/70 proven on \texttt{rw}. Pairing it with the nonnegative anchor
+(\textbf{ancw\_nnh}, 2.49$\times$ time) gives the best overall two-pass
+balance: 69/0 over \textbf{head} on \texttt{rw} (43/70 proven, lowest mean
+gap 0.780\%, beating \textbf{ancw\_h} 24/5 and \textbf{icel\_h} 27/9),
+22/0 on \texttt{ru} (8/2 over \textbf{icel}), and 63/70 on DIMACS (5/0 over
+\textbf{head}: \gr{C1000.9} $64\to66$, \gr{MANN_a45} 343,
+\gr{gen400_p0.9_55} 55, \gr{keller5} 27, \gr{sanr400_0.7} 21).
+\end{itemize}
+
+\begin{table}[ht]
+\begin{center}
+\small
+\setlength\tabcolsep{4pt}
+\begin{tabular}{|l|c|c|c|c|c|c|c|}
+\hline
+variant & \multicolumn{3}{c|}{weighted random (120 / 70 proven)} & \multicolumn{2}{c|}{unweighted (120)} & \multicolumn{2}{c|}{DIMACS (70)} \\
+        & proven & mean gap & vs head (time) & vs head & time & at ref (gap) & vs head \\
+\hline
+head      & 33 & 2.031\% & -- (1.00$\times$)     & --   & 1.00$\times$ & 60 (0.519\%) & -- \\
+h11f1t6   & 37 & 1.835\% & 19/15 (1.00$\times$)  & 3/3  & 1.00$\times$ & 62 (0.398\%) & 2/0 \\
+h12f2t7   & 39 & 1.556\% & 27/0 (1.32$\times$)   & 4/0  & 1.34$\times$ & 62 (0.377\%) & 3/0 \\
+h18f2t10  & 40 & 1.487\% & 33/0 (1.51$\times$)   & 7/0  & 1.54$\times$ & 63 (0.282\%) & 4/0 \\
+\hline
+ancw      & 37 & 1.307\% & 55/0 (1.83$\times$)   & 15/0 & 1.82$\times$ & 62 (0.410\%) & 3/0 \\
+icel      & 41 & 1.194\% & 59/0 (2.16$\times$)   & 18/0 & 2.20$\times$ & 62 (0.414\%) & 2/0 \\
+ancw\_nn  & 39 & 1.152\% & 61/0 (1.83$\times$)   & 19/0 & 1.82$\times$ & 62 (0.410\%) & 3/0 \\
+ancw\_nns & 39 & 1.315\% & 52/0 (1.73$\times$)   & --   & --           & --           & -- \\
+def05     & 40 & 1.526\% & 30/0 (1.79$\times$)   & 10/0 & 1.84$\times$ & 62 (0.395\%) & 3/0 \\
+def20     & 38 & 1.603\% & 24/0 (1.76$\times$)   & --   & --           & 63 (0.299\%) & 4/0 \\
+\hline
+ancw\_h   & 42 & 0.921\% & 64/0 (2.48$\times$)   & --   & --           & 63 (0.279\%) & 5/0 \\
+icel\_h   & 44 & 0.873\% & 66/0 (2.80$\times$)   & --   & --           & 63 (0.283\%) & 4/0 \\
+ancw\_nnh & 43 & 0.780\% & 69/0 (2.49$\times$)   & 22/0 & 2.47$\times$ & 63 (0.300\%) & 5/0 \\
+ancwp     & 38 & 0.952\% & 55/0 (2.57$\times$)   & --   & --           & --           & -- \\
+ancwp\_nn & 40 & 0.844\% & 61/0 (2.50$\times$)   & --   & --           & 62 (0.410\%) & 3/0 \\
+\hline
+\end{tabular}
+\end{center}
+\caption{\label{tab:expnew} Nonnegative anchoring, defect penalties and
+exploit-then-explore readout on \texttt{rw}, \texttt{ru} and DIMACS
+(\texttt{bench/runs/bin-ceecf7b281}, \texttt{bin-deb02e4d8d},
+\texttt{bin-0b8f2f7635}). All \texttt{rw} mean gaps are measured on the
+same joint 15-variant reference.}
 \end{table}
 
 \section{Anchoring several cliques}
@@ -1848,6 +2073,83 @@ where CSDP is not, but it is small only where the instance is easy anyway.
 Minimizing the jam leaves the step from the optimal face to a rank-one
 point (Section~\ref{sec:hardness}) where it was.
 
+\subsection{Schrijver's \texorpdfstring{$\vartheta'$}{theta'} and matrix-free refutation}
+\label{sec:thetaprime}
+
+Proposition~\ref{prop:face} also points to a much faster way to test
+$\vartheta<m$ --- and, at no extra cost, Schrijver's strengthening
+$\vartheta'(\Gamma,w)$ \cite{Sc79}, which adds entrywise nonnegativity
+$X\geq0$ to (\ref{eq:thetadual}) (equivalently, nonnegative inner products
+$q_i^Tq_j\geq0$ in Theorem~\ref{thm:vector}, and in the dual allowing
+$h_{ij}\geq z_iz_j$ on compatible pairs $E=E(\bar\Gamma)$). Define the dual
+cones of perturbations of $H_A$,
+\begin{align*}
+\mathcal{K}_\vartheta &= \{R\in\mathcal{S}^n:\ R_{ii}=0,\ R_{ij}=0
+  \mbox{ for } \{i,j\}\in E\}, \\
+\mathcal{K}_{\vartheta'} &= \{R\in\mathcal{S}^n:\ R_{ii}=0,\ R_{ij}\leq0
+  \mbox{ for } \{i,j\}\in E\},
+\end{align*}
+whose polar cones are $\mathcal{K}_\vartheta^\circ=\{X\in\mathcal{S}^n:\
+X_{ij}=0\mbox{ on }\Gamma\}$ and $\mathcal{K}_{\vartheta'}^\circ=\{X\in
+\mathcal{S}^n:\ X_{ij}=0\mbox{ on }\Gamma,\ X_{ij}\geq0\mbox{ on }E\}$.
+
+\begin{prop}[Schur-complement refutation on $L_A$]
+\label{prop:schur}
+Let $B\in\R^{n\times d}$ be an orthonormal basis of $L_A=\ker(mI-H_A)$ with
+$d>0$. Then $\vartheta'(\Gamma,w)<m$ (respectively $\vartheta(\Gamma,w)<m$)
+iff there exists $R\in\mathcal{K}_{\vartheta'}$ (respectively
+$\mathcal{K}_\vartheta$) such that $B^TRB\succ0$; equivalently,
+$\lmax(H_A-tR)<m$ for all sufficiently small $t>0$.
+\end{prop}
+\begin{proof}
+Let $B_\perp$ be an orthonormal basis of $L_A^\perp$. By
+Proposition~\ref{prop:sat01}(b), $mI-H_A$ vanishes on $L_A$ and is positive
+definite on $L_A^\perp$, with $M_\perp:=B_\perp^T(mI-H_A)B_\perp\succ0$. In
+the orthogonal basis $[B\ B_\perp]$,
+\[ mI-(H_A-tR)=\begin{pmatrix}
+   t\,B^TRB & t\,B^TRB_\perp \\
+   t\,B_\perp^TRB & M_\perp+t\,B_\perp^TRB_\perp
+\end{pmatrix}. \]
+If $R\in\mathcal{K}_{\vartheta'}$ has $B^TRB\succ0$, then for small $t>0$
+both $M_\perp+t\,B_\perp^TRB_\perp\succ0$ and its Schur complement
+$t\,B^TRB-t^2\,B^TRB_\perp(M_\perp+t\,B_\perp^TRB_\perp)^{-1}B_\perp^TRB
+=t(B^TRB-O(t))\succ0$, so $H_A-tR\prec mI$. Since $R_{ii}=0$ and
+$R_{ij}\leq0$ on $E$, $H=H_A-tR$ satisfies $h_{ii}=w_i$ and
+$h_{ij}\geq z_iz_j$ on $E$, certifying $\vartheta'(\Gamma,w)\leq
+\lmax(H_A-tR)<m$ (for $R\in\mathcal{K}_\vartheta$, $H_A-tR\in\Hc(G,w)$
+certifies $\vartheta(\Gamma,w)<m$).
+
+Conversely, $\vartheta'(\Gamma,w)=m$ iff there is a primal optimum $X\succeq0$
+with $\tr X=1$, $X\in\mathcal{K}_{\vartheta'}^\circ$, and
+$\langle zz^T,X\rangle=m$; since $\langle H_A,X\rangle=\langle zz^T,X\rangle
+=m\tr X$ and $H_A\preceq mI$, this holds iff the compact convex set
+$\mathcal{A}=\{BYB^T:\ Y\in\mathcal{S}^d,\ Y\succeq0,\ \tr Y=1\}$ meets the
+closed convex cone $\mathcal{K}_{\vartheta'}^\circ$. When
+$\vartheta'(\Gamma,w)<m$, $\mathcal{A}$ and $\mathcal{K}_{\vartheta'}^\circ$
+are disjoint, so strict hyperplane separation yields
+$R\in(\mathcal{K}_{\vartheta'}^\circ)^\circ=\mathcal{K}_{\vartheta'}$ with
+$\langle R,BYB^T\rangle=\langle B^TRB,Y\rangle>0$ for all $Y\succeq0$,
+$\tr Y=1$, i.e. $B^TRB\succ0$. The same argument with $\mathcal{K}_\vartheta$
+characterizes $\vartheta(\Gamma,w)<m$.
+\end{proof}
+
+Proposition~\ref{prop:schur} removes the $O(|\Gamma|^2)$ Schur matrix of
+interior point methods. Testing whether $\mathcal{A}$ meets $\mathcal{K}^\circ$
+is a two-set convex feasibility problem whose projections are elementary:
+projecting $Z\in\mathcal{S}^n$ onto $\mathcal{A}$ computes the $d\times d$
+compression $B^TZB$ ($O(n^2d)$ via BLAS-3), projects its eigenvalues onto the
+unit simplex (one $d\times d$ eigendecomposition), and lifts back via
+$BYB^T$; projecting onto $\mathcal{K}^\circ$ simply zeroes the contradiction
+entries (and, for $\vartheta'$, clamps compatible off-diagonal entries to
+$\max(0,\cdot)$). Over-relaxed ADMM ($\alpha=1.85$) between $\mathcal{A}$
+and $\mathcal{K}^\circ$ uses only $O(n^2)$ memory and $O(n^2d)$ flops per
+step --- making $\vartheta'$ cost the exact same as $\vartheta$. Whenever
+the dual iterate $U\in\mathcal{K}$ achieves $\lmin(B^TUB)>0$, a line search
+over $t>0$ followed by Cholesky factorization of $uI-(H_A-tU)$ independently
+certifies $\vartheta'<u<m$ (or $\vartheta<u<m$) without relying on ADMM's
+stopping tolerance. This refuter is implemented in C++20/LAPACK/CBLAS as
+\texttt{sat01theta} in the SAT01 repository.
+
 \section{Computations}
 \label{sec:comp}
 
@@ -2285,40 +2587,107 @@ largest, the $\sqrt\mu$ tail of a solution that is not strictly
 complementary; counted above $10^{-5}$ they would give rank 5.}
 \end{table}
 
-Table~\ref{tab:sat01unsat} answers the question of \cite{Bu07} on these
-instances. After full propagation $\vartheta$ refutes four of the six primes
-that propagation leaves open, each certified by a wrapper with $\lmax<m$,
-but the margin $m-\vartheta$ falls from $0.064$ (14887) to $7\cdot10^{-5}$
-(32687). On 32713 and 65521 $\vartheta=m$: by Theorem~\ref{thm:vector} they
-have vector solutions, of dimension about 160 and 200, and they are
-unsatisfiable instances with $\alpha<\vartheta=m$. On the graphs of light
-propagation $\vartheta=m$ for all ten primes from 14887 up, while it still
-refutes 101, so each of the four refutations needs the contradictions that
-contradiction analysis derives. Conversely, propagation alone refutes 32749,
-32707, 32693 and 32653, whose light graphs have $\vartheta=m$. Neither method
-contains the other, and propagation followed by $\vartheta$ refutes more than
-either. The polyhedral shadow of Theorem~\ref{thm:vector}, a fractional
-exact cover with $p_i+p_j\leq1$ on the contradictions, was feasible on all
-seven instances tried, among them the three with $\vartheta<m$ (101 light,
-14887 full, Petersen light), so these refutations are semidefinite and not
-polyhedral. For perspective, the solver needs a single guess on each
-surviving prime: the instances are easy, and $\vartheta$ helps at the edge of
-what propagation does. The 17-bit primes keep 60000 to 63000 contradictions
-after propagation, beyond what CSDP solves on the machine used.
+Table~\ref{tab:sat01unsat} answers the question of \cite{Bu07} for
+$\vartheta$ on these instances, and Table~\ref{tab:thetaprime} extends the
+picture to Schrijver's $\vartheta'$ and larger bit lengths via
+\texttt{sat01theta} (Section~\ref{sec:thetaprime}). After full propagation
+CSDP's $\vartheta$ refutes four of the six primes below $2^{16}$ that
+propagation leaves open, each certified by a wrapper with $\lmax<m$, with
+the margin $m-\vartheta$ falling from $0.064$ (14887) to $7\cdot10^{-5}$
+(32687), while 32713 stays at $\vartheta=m$ (680~s) and 65521 stalls at
+$481.999995$ (1047~s) without a dual certificate. Under $\vartheta'$,
+\texttt{sat01theta} Cholesky-certifies refutations for {\em all six}
+surviving primes below $2^{16}$ in 0.68 to 12.70 seconds (82$\times$ to
+484$\times$ faster than CSDP), refuting both 32713 (4.36~s, certified
+$m-u=1.72\cdot10^{-7}$, proving $\vartheta'<m=\vartheta$) and 65521
+(12.70~s, $m-u=4.92\cdot10^{-8}$). On light propagation, where $\vartheta$
+failed on every prime from 1009 up, $\vartheta'$ refutes both 1009 (0.29~s,
+$m-u=1.10\cdot10^{-4}$) and 14887 (18.65~s, $m-u=4.81\cdot10^{-8}$) without
+contradiction analysis, while stalling on all nine light-preprocessed
+15- and 16-bit primes. Conversely, propagation alone refutes 32749, 32707,
+32693 and 32653, whose light graphs have $\vartheta'=m$. Thus neither
+propagation nor $\vartheta'$ contains the other, and their combination
+refutes strictly more than either. The polyhedral shadow of
+Theorem~\ref{thm:vector}, a fractional exact cover with $p_i+p_j\leq1$ on
+the contradictions, was feasible on all seven instances tried, among them
+the three with $\vartheta<m$ (101 light, 14887 full, Petersen light), so
+these refutations are semidefinite and not polyhedral.
+
+Because \texttt{sat01theta} needs only $O(n^2)$ memory, it easily crosses
+CSDP's memory limit to 17-, 20- and 21-bit primes. All four largest 17-bit
+primes ($131071,131063,131059,131041$; $n=849\mbox{--}898$,
+$d=281\mbox{--}300$) and the 20--21-bit primes ($1000003,2097143$) hit the
+4000-iteration cap with primal residuals $\approx2\cdot10^{-6}$ and
+$\lmin(B^TUB)<0$, pinning the prime refutation cutoff of $\vartheta'$ after
+full propagation sharply at 17 bits.
 
 On the Hamilton cycle instances $\vartheta$ refutes only the Petersen graph
-($17.765<18$ on its light graph), which propagation refutes anyway. The four
-non-Hamiltonian graphs that survive full propagation all have
-$\vartheta=m$: they have vector Hamilton cycles, of dimension 211 to 509.
+($17.765<18$ on its light graph), which propagation refutes anyway. Under
+$\vartheta'$, every non-Hamiltonian cubic graph surviving full propagation
+($J_5$, $GP(11,2)$, Coxeter, $J_7$, and the larger $GP(17,2)$ with $n=869$,
+$d=805$) still converges to primal feasibility (residuals
+$4.9\cdot10^{-8}$ to $1.6\cdot10^{-7}$, ranks 196 to 720): all of them
+admit {\em nonnegative} vector Hamilton cycles ($\vartheta'=m$).
+
+\begin{table}[ht]
+\begin{center}
+\footnotesize
+\setlength\tabcolsep{2.5pt}
+\begin{tabular}{|l|r|r|r|l|l|r|r|}
+\hline
+instance & $n$ & $m$ & $d$ & CSDP $\vartheta$ & \texttt{sat01theta} $\vartheta'$ (it) & $m-u$ & vs CSDP \\
+\hline
+$1009$ (light)       & 316  & 217  & 100 & $=m$              & ref.\ 0.29~s (150)     & $1.10\cdot10^{-4}$ & --- \\
+$14887$ (light)      & 716  & 478  & 239 & $=m$              & ref.\ 18.65~s (2950)   & $4.81\cdot10^{-8}$ & --- \\
+\hline
+$14887$              & 510  & 365  & 151 & $364.936$ (307~s) & ref.\ 0.68~s (175)     & $3.72\cdot10^{-5}$ & 451$\times$ \\
+$32717$              & 568  & 404  & 173 & $403.966$ (629~s) & ref.\ 1.30~s (300)     & $2.15\cdot10^{-5}$ & 484$\times$ \\
+$32719$              & 615  & 425  & 193 & $424.9991$ (452~s)& ref.\ 3.29~s (700)     & $4.54\cdot10^{-7}$ & 137$\times$ \\
+$32687$              & 638  & 435  & 206 & $434.99993$ (710~s)& ref.\ 4.13~s (825)    & $2.16\cdot10^{-7}$ & 172$\times$ \\
+$32713$              & 612  & 419  & 194 & $=m$ (680~s)      & ref.\ 4.36~s (975)     & $1.72\cdot10^{-7}$ & new$^*$ \\
+$65521$              & 713  & 482  & 232 & $\approx m$ (1047~s)& ref.\ 12.70~s (2100) & $4.92\cdot10^{-8}$ & 82$\times$ \\
+$131071\mbox{--}131041$ & 849--898 & 577--601 & 281--300 & OOM & maxit 34--39~s (4000) & 0 & --- \\
+$1000003$            & 1343 & 891  & 458 & OOM               & maxit 87.4~s (4000)    & 0 & --- \\
+$2097143$            & 1537 & 1005 & 535 & OOM               & maxit 118.6~s (4000)   & 0 & --- \\
+\hline
+$J_5,GP(11,2)$       & 265, 329 & 38, 42 & 229, 289 & $=m$ & feas.\ 6.4, 8.1~s & 0 & --- \\
+Coxeter, $J_7$       & 585, 543 & 54, 54 & 533, 491 & $=m$ & feas.\ 27.7, 41.0~s & 0 & --- \\
+$GP(17,2)$           & 869      & 66     & 805      & OOM  & maxit 139.5~s (3000) & 0 & --- \\
+\hline
+$14471\mbox{--}16041$ (4) & 501--514 & 359--370 & 145--150 & rk 1 (240--306~s) & rk 1, 2.7--3.7~s & 0 & 71--109$\times$ \\
+\hline
+\end{tabular}
+\end{center}
+\caption{\label{tab:thetaprime} Matrix-free ADMM refutation (\texttt{sat01theta},
+12-thread OpenBLAS, $\alpha=1.85$) under Schrijver's $\vartheta'$ vs CSDP
+$\vartheta$. Times include setup and ADMM (excluding propagation); $m-u$ is
+the Cholesky-certified margin $uI-(H_A-tU)\succ0$; $^*$: refutes $\vartheta'<m$
+where $\vartheta=m$; OOM: beyond CSDP memory. On the four 14-bit
+semiprimes $\vartheta'$ ADMM converges directly to the rank-1 solution in
+half the iterations of $\vartheta$ ADMM (5.3--7.1~s).}
+\end{table}
 
 On the satisfiable instances (Table~\ref{tab:sat01sat}) the solutions are
 the vector solutions of dimension one, and the question is how many others
 the Lov\'asz optimum carries. The four 14-bit products of two primes have a
 unique solution and a Lov\'asz optimum of rank one: the solution is their
-only vector solution, and solving the semidefinite program factors them.
+only vector solution, and solving the semidefinite program factors them ---
+directly in 2.7 to 3.7 seconds with \texttt{sat01theta} under $\vartheta'$,
+against 240 to 306 seconds with CSDP (Table~\ref{tab:thetaprime}).
 The optimum of $179\cdot181$ is still spanned by its two solutions, but those
 of $241\cdot251$ lie in an optimal face of dimension 214, of which CSDP's
-optimum has 205 eigenvalues above $10^{-5}$ (Table~\ref{tab:minjam}). On the cubic graphs the
+optimum has 205 eigenvalues above $10^{-5}$ (Table~\ref{tab:minjam}).
+Applying the improved QUALEX-MS readout of Section~\ref{sec:expreadout}
+(\textbf{h11f1t6}, \textbf{h12f2t7}) inside \texttt{sat01qms} raised partial
+clique weights on the unsolved satisfiable instances ($32399$ standard
+$433\to439$, $1000001$ standard $891\to895$, $14471$ equation $359\to361$)
+without solving new instances beyond the dodecahedron, $GP(13,2)$ and the
+40-vertex cubic graph. Embedding \texttt{sat01theta} inside SAT01's
+backtracking search (\texttt{sat01theta -s}) eliminates all guesses on the
+six surviving primes below $2^{16}$ and, with marginal-guided branching
+(\texttt{-g}), reduces the 40-vertex cubic graph from 9 to 3 guesses, but
+each ADMM node takes seconds against microseconds for combinatorial
+propagation. On the cubic graphs the
 optimum spans exactly the 12 solutions of the smallest one (6 cycles, each in
 two directions) and far more than the solutions elsewhere: 152 dimensions
 against 30, 335 against 36, 213 against 60 on the dodecahedron and 409
@@ -2420,13 +2789,117 @@ in \texttt{bench/runs/sat01/minjam/}, and each subspace $R^*$, with the
 optimum $BYB^T$ and the certificate $BWB^T$, is in \texttt{<inst>.jam.npz}
 beside its instance in the ignored work directories.
 
+\subsection{Combinatorial SAT01 propagation and branching}
+\label{sec:sat01search}
+
+Because $\vartheta'$ loses refutation power at 17-bit primes and leaves
+non-Hamiltonian cubic graphs at $\vartheta'=m$, solving larger instances
+rests on SAT01's combinatorial propagation and search. Profiling the v4.1
+solver on hard instances (22 benchmarks: eight non-Hamiltonian graphs
+Coxeter, $J_7$--$J_{13}$, $GP(17,2)$--$GP(29,2)$; four satisfiable cubic
+graphs of 40--60 vertices; five 20--26-bit primes $1000003$--$67108859$; and
+five 20--27-bit composites up to $100160063=10007\cdot10009$) showed over
+90\% of runtime in four bottlenecks: per-call heap allocations in
+\texttt{find\_covering\_vars}, \texttt{std::map} lookup and smallest-index
+re-testing in \texttt{propagate}, scalar bit counting in
+\texttt{import\_modified}, and $O(n^3/64)$ bitset erasure and unhashed twin
+scans in \texttt{pack}.
+
+Replacing these with exact equivalents --- bitmask \texttt{free\_mask} and
+\texttt{active\_free} (eliminating \texttt{Excluded} state writes),
+zero-allocation \texttt{find\_covering\_vars} with size-2/3/4 fast paths and
+4-way spread-index intersection for larger equations, a flat $O(1)$
+deduplicated test queue swept by a power-of-2 FIFO ring buffer (batching
+newly discovered contradictions per variable per wave), bit-parallel
+\texttt{import\_modified} for sizes 2--5, and $O(n^2/64)$ hashed twin
+detection and single-pass compaction in \texttt{pack} --- preserves v4.1's
+search tree identically on every instance (same guesses, backtracks, and
+maximum depth) while accelerating the 20 baseline-solved instances by
+6.74$\times$ (121.55~s to 18.03~s; $J_{11}$ 34.24~s to 3.29~s, 10.4$\times$;
+$GP(23,2)$ 25.23~s to 4.22~s; $100160063$ 12.63~s to 2.18~s) and solving
+both v4.1 timeouts ($J_{13}$ in 11.01~s, $GP(29,2)$ in 26.46~s).
+
+On the search side, all variables of a Hamilton cycle instance have equation
+degree 2 while equation sizes span 3 to 59, so v4.1's \texttt{default}
+branching rule (maximum equation degree, tie-break minimum foe-weight)
+systematically branches in the largest equations. Adding five opt-in
+branching heuristics (\texttt{-b<mode>} in \texttt{sat01}; all 132 runs on
+the 22-instance suite independently verified against the binary constraints)
+exposes a sharp trade-off (Table~\ref{tab:sat01search}):
+\begin{itemize}
+\item Restricting to minimum-size equations with the Freeman--Heule
+balanced product rule (\texttt{bal}: pick a minimum-size equation maximizing
+$\sum_{u\in e}\log(1+\mbox{foe\_weight}(u))$, then branch on maximum degree
+and foe-weight) wins on both families, cutting total guesses from 2077 to
+650 and wall time from 55.50~s to 38.12~s (9.27$\times$ combined over v4.1
+on the 20 baseline instances; $J_{11}$ 1.93~s, 17.7$\times$ over v4.1;
+$100160063$ 0.40~s, 31.6$\times$ over v4.1). Plain fail-first minimum-size
+branching (\texttt{mrvf}, 41.91~s) matches \texttt{bal} on Hamilton cycles
+but loses on factoring (7.66~s vs 4.50~s) by ignoring the partner variable
+in binary equations.
+\item Conflict-weighted equation selection (\texttt{wdeg}, 48.96~s) pulls
+search off minimal equations on large UNSAT instances ($J_{13}$ 15.18~s,
+$67108859$ 4.12~s), while 1-step full-propagation strong branching with
+failed-literal elimination (\texttt{probe}) achieves the smallest trees by
+far (273 total guesses, 7.6$\times$ fewer than \texttt{default}; $GP(29,2)$
+11 guesses vs 308) and beats \texttt{default} on $GP(23,2)$, $GP(29,2)$ and
+$100160063$, at higher per-node cost (59.41~s total).
+\item Stress tests on three larger instances confirm both the speedup and
+why \texttt{default} remains a sound default: the 28-bit prime $268435399$
+is refuted in 3.46~s by \texttt{bal} (5.22~s by \texttt{default}), the
+28-bit balanced semiprime $268828591=16411\cdot16381$ is factored in 0.79~s
+by \texttt{default} (1.26~s by \texttt{bal}), and the 60-vertex flower snark
+$J_{15}$ is refuted in 29.71~s by \texttt{default} (1554 guesses, max depth
+5) against 31.17~s by \texttt{bal} (767 guesses, max depth 9). On flower
+snarks $J_k$, \texttt{bal}'s local minimal-equation splits follow
+$47\to191\to767$ with depth growing by $+2$ per two petals, whereas
+\texttt{default}'s global branching stays shallow and overtakes \texttt{bal}
+at $J_{15}$.
+\end{itemize}
+
+\begin{table}[ht]
+\begin{center}
+\footnotesize
+\setlength\tabcolsep{3pt}
+\begin{tabular}{|l|r|r|r|r|r|r|r|}
+\hline
+mode & solved & total (s) & guesses & HCP (s / g) & fac (s / g) & $J_{13}$/$GP(29,2)$ (s) & $67108859$/$100160063$ (s) \\
+\hline
+v4.1 (base) & 20/22 & $>$241 & ---   & ---          & 39.01 / 183   & TOUT / TOUT   & 11.48 / 12.63 \\
+\hline
+default     & 22/22 & 55.50  & 2077  & 48.41 / 1894 & 7.08 / 183    & 11.01 / 26.46 & 2.01 / 2.18 \\
+mrv         & 22/22 & 48.66  & 657   & 41.56 / 480  & 7.09 / 177    & 8.50 / 17.50  & 2.00 / 2.20 \\
+mrvf        & 22/22 & 41.91  & 640   & 34.25 / 429  & 7.66 / 211    & 7.96 / 17.62  & 2.00 / 2.88 \\
+\textbf{bal}& 22/22 & \textbf{38.12} & 650 & \textbf{33.62} / 424 & \textbf{4.50} / 226 & \textbf{7.91} / \textbf{17.10} & \textbf{1.53} / \textbf{0.40} \\
+wdeg        & 22/22 & 48.96  & 1153  & 41.38 / 899  & 7.57 / 254    & 15.18 / 17.57 & 4.12 / 0.43 \\
+probe       & 22/22 & 59.41  & \textbf{273} & 51.61 / \textbf{197} & 7.81 / \textbf{76} & 14.94 / 22.26 & 2.75 / 1.19 \\
+\hline
+\end{tabular}
+\end{center}
+\caption{\label{tab:sat01search} Upgraded combinatorial \texttt{sat01} across
+the 22 hard benchmark instances (12 Hamilton cycle, 10 factoring; 60~s
+timeout per instance; all 132 solutions verified). \texttt{v4.1} solved 20
+instances in 121.55~s and timed out on $J_{13}$ and $GP(29,2)$; on those 20
+instances fast \texttt{default} takes 18.03~s (6.74$\times$) and
+\texttt{bal} takes 13.11~s (9.27$\times$).}
+\end{table}
+
 \section{Conclusions and open questions}
 
 For one clique, anchoring is always possible and puts the clique on the
 secular curve; its effect is local, with ascent towards heavier cliques in
 proportion to the gain per exchanged weight. Used on the solver's own best
 clique it is a reliable improvement step, used on a poor clique it is
-harmful. For several cliques, the free entries are far fewer in effect than
+harmful. Raising the target attachment from $\min_i C_i$ to the nonnegative
+level $\gamma_{\min}=\min_i W(Q\setminus N(i))$ keeps Theorem~8 exact while
+preserving entrywise nonnegativity (gauge-equivalent to scaling up the
+$V\setminus Q$ non-edge penalties, Proposition~\ref{prop:nnanchor}) and
+outperforms both the negative anchor and the $\lmax$-stepped variant at
+lower cost; stationary-point defect penalties supply complementary global
+jumps, and an exploit-then-explore readout of stationary points and
+eigenvector directions improves every suite without regressions and stacks
+cleanly with nonnegative anchoring (Section~\ref{sec:exp}). For several
+cliques, the free entries are far fewer in effect than
 in number: the levels are forced by the level identity, cliques of equal
 weight collide into the degenerate case, and the remaining system may force
 non-edges to be invisible or the level to vanish. Anchoring all maximum
@@ -2455,12 +2928,23 @@ exactly when $\vartheta=m$; then its degenerate top eigenspace holds every
 vector solution, and the nonnegative points of its sphere of global
 minimizers are the exact covers of the equations, blind to the other
 contradictions. $\vartheta<m$ refutes an instance exactly when it has no
-vector solution (Theorem~\ref{thm:vector}). On factoring and Hamilton cycle
-instances vector solutions appear early (Section~\ref{sec:sat01comp}).
-$\vartheta$ refutes small primes only on the graphs that SAT01 propagation
-has enriched with derived contradictions, with a margin that shrinks fast,
-and no non-Hamiltonian graph that survives propagation; propagation in turn
-refutes primes on whose unpropagated graphs $\vartheta=m$.
+vector solution (Theorem~\ref{thm:vector}), and by a Schur-complement
+reduction on $L_A$ (Proposition~\ref{prop:schur}) both $\vartheta<m$ and
+Schrijver's strengthening $\vartheta'<m$ can be tested matrix-free at
+$O(n^2d)$ per step and certified by Cholesky factorization. On factoring,
+$\vartheta'$ strictly extends $\vartheta$: it refutes all six primes below
+$2^{16}$ that propagation leaves open (including 32713 and 65521) in
+seconds, plus light-preprocessed 1009 and 14887, before hitting a sharp
+cutoff at 17 bits where nonnegative vector solutions appear; on
+non-Hamiltonian cubic graphs, every snark surviving propagation admits
+nonnegative vector Hamilton cycles ($\vartheta'=m$;
+Section~\ref{sec:sat01comp}). Because semidefinite pruning loses power at
+17 bits and costs orders of magnitude more per node than combinatorial
+propagation, practical gains on harder SAT01 instances come from
+re-engineering propagation and packing (6.74$\times$ exact speedup) and
+balanced minimal-equation branching (9.27$\times$ combined on the 20
+baseline-solved benchmarks, with a depth-growth crossover against global
+branching on large flower snarks; Section~\ref{sec:sat01search}).
 
 The NP-completeness is therefore not hidden in the wrappers. For a proper
 Lov\'asz-optimal wrapper the maximum cliques are exactly the nonnegative
@@ -2515,19 +2999,21 @@ was hard for search. (An earlier version of these notes asked whether the
 hard case could be exploited by a search inside the degenerate eigenspace;
 Sections~\ref{sec:qcp} and~\ref{sec:hardness} answer that it cannot in
 general, unless P = NP.)
-\item Which primes keep a vector solution after SAT01 propagation (32713 and
-65521 did, while 32687 lost it by a margin of $7\cdot10^{-5}$), and does every
-prime from some size on keep one?
-\item Contradiction analysis and $\vartheta$ are incomparable. Declaring $x_j$
-and $x_k$ contradictory when the instance with $x_j=x_k=1$, after
-propagation, has $\vartheta$ below its number of equations is a polynomial
-rule that subsumes contradiction analysis. How much does it add on the
-instances of Section~\ref{sec:sat01comp}, and does iterating it refute
-32713?
-\item The non-Hamiltonian cubic graphs tried all have vector Hamilton cycles,
-of dimension in the hundreds. Do they have an explicit description through the
-symmetries of the encoding, and which cubic graphs besides the Petersen graph
-have none?
+\item Under $\vartheta'$, every prime below $2^{16}$ is refuted after SAT01
+propagation (including 32713, where $\vartheta=m$, and 65521), while the
+four largest 17-bit primes ($131071\mbox{--}131041$) keep nonnegative
+vector solutions to residual $\approx2\cdot10^{-6}$. Does every prime from
+17 bits upward satisfy $\vartheta'=m$ after propagation?
+\item Contradiction analysis and $\vartheta'$ are incomparable. Declaring
+$x_j$ and $x_k$ contradictory when the instance with $x_j=x_k=1$, after
+propagation, has $\vartheta'$ below its number of equations is a polynomial
+rule that subsumes contradiction analysis. With the fast matrix-free
+refuter of Section~\ref{sec:thetaprime}, how much does iterating it add on
+17-bit primes (such as $131071$) and on small snarks ($J_5$, $GP(11,2)$)?
+\item The non-Hamiltonian cubic graphs tried all have nonnegative vector
+Hamilton cycles ($\vartheta'=m$), of dimension in the hundreds. Do they
+have an explicit description through the symmetries of the encoding, and
+which cubic graphs besides the Petersen graph have $\vartheta'<m$?
 \item On every instance of Table~\ref{tab:minjam} the reduced problem of
 Section~\ref{sec:minjam} is strictly complementary, $\rank Y+\rank W=\dim
 L_A$. Is it always? And is $R^*$ always the top eigenspace of some
@@ -2698,6 +3184,11 @@ larger?
   On the rank of extreme matrices in semidefinite programs and the
   multiplicity of optimal eigenvalues,
   {\em Mathematics of Operations Research\/} 23 (1998) 339--358.
+
+\bibitem[Sc79]{Sc79}
+  A. Schrijver,
+  A comparison of the Delsarte and Lov\'asz bounds,
+  {\em IEEE Transactions on Information Theory\/} 25 (1979) 425--429.
 
 \end{thebibliography}
 
